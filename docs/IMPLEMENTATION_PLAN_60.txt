@@ -1,0 +1,997 @@
+DataSphere AI -- 60% Implementation Plan
+DataSphere AI -- 60% Implementation Plan
+ Oct 13, 2026 · @ Awais
+Goal and definition of done
+In 6 weeks, DataSphere goes from showing generated SQL to a safe, logged, end-to-end
+flow: question validated SQL read-only execution chart + insight. Today about 17
+of the SDD's 54 use cases work (~30­35%). This plan lands about 38 of 54 (~70% by
+count). That deliberately overshoots 60%, so the milestone holds even if one phase slips.
+The 60% milestone is done when all of these are true:
+ An Editor (not just the Admin) can ask a question and get a chart, on a fresh clone
+ installed from the README.
+ The validator blocks 100% of a fixed 30-query destructive test set, including the tricky
+ cases (data-modifying CTEs, SELECT INTO , stacked statements).
+ Every query runs inside a READ ONLY transaction with a 30 s timeout and a 1,000-row
+ cap.
+ Every question, generated query, block and execution writes an append-only audit
+ event with a trace ID.
+ The model has real held-out numbers (Execution Accuracy, Valid-SQL rate, SELECT-
+ only rate) in SDD 4.2.
+ Every test named in SDD Chapter 5 exists and passes with one command.
+Five principles drive the order of work:
+ 1. Fix before you build. Phase 1 bugs (Editor access, schema ownership) would break any
+ demo of the new modules, so they go first.
+ 2. Safety before power. No query reaches a real database until the validator and the
+ read-only executor both exist. They are two independent locks, so one bug can't cause
+ damage.
+ 3. Log from day one. The audit table is built before execution, so the first executed query
+ is already traced.
+ 4. Two parallel tracks. The Node/React work and the Python/AI work barely touch, so the
+ two of you can split them and meet at the API contract.
+ 5. Local-first AI. The default pipeline makes zero external API calls. A deterministic
+ schema linker replaces GPT-4o, your fine-tuned Qwen writes the SQL, and insights
+ come from templates. An external LLM is an optional fallback, off by default (Phase 2,
+ item 5).
+ Page 1 of 26
+DataSphere AI -- 60% Implementation Plan
+Step tracker
+Each row is one Claude Code session. Only move to the next row when the current one's
+"Done when" check passes, then set its status here. The B rows are what you've already
+built. They stay as they are, except B3, which step 2.4 replaces.
+Copy this table into the repo once as docs/PROGRESS.md . Tell Claude Code to read it at
+the start of every session and tick off its step at the end. Then every session knows
+exactly what already exists.
+Step What Claude Code does in one Done when Status
+ session Already working Done
+B1 Built: register, login, bcrypt (cost Already working Done
+ 12), JWT (60 min), lockout after 5
+ failures, Admin/Editor/Viewer Already working Done
+ roles, user management page
+ Already working Done
+B2 Built: PostgreSQL connection
+ test, AES-256-CBC credential Already working Done
+ encryption, schema extraction
+ and cache, schema viewer Repo pushed; no secrets or Not started
+ weights in history
+B3 Built: intent agent with
+ confidence score and A fresh venv installs from Not started
+ clarification below 0.70 (GPT-4o; README with no errors
+ replaced in 2.4)
+ /health reports the device on Not started
+B4 Built: LangGraph pipeline intent a laptop with no GPU
+ planner Qwen + LoRA
+ generator; reasoning trace in the
+ UI
+B5 Built: Helmet headers, rate
+ limiting, internal service key
+0.1 Git: .gitignore (env, weights,
+ datasets), first commit, push to
+ private repo
+0.2 Split and pin requirements,
+ .env.example , README setup
+ steps
+0.3 CPU fallback at model load, GET
+ /health , 90 s NodeFastAPI
+ timeout
+ Page 2 of 26
+DataSphere AI -- 60% Implementation Plan
+Step What Claude Code does in one Done when Status
+ session
+0.4 Seeded demo PostgreSQL DB Seed script runs; Not started
+ and datasphere_ro read-only datasphere_ro cannot INSERT
+ role
+1.1 Workspaces migration, An Editor sees the Admin's Not started
+ workspaceId in JWT, workspace- connection
+ scoped list queries
+1.2 requirePermission() RBAC matrix tests pass Not started
+ middleware with the role matrix
+1.3 loadConnection ownership Cross-workspace request Not started
+ middleware on every :id route returns 404
+1.4 Config-object connections, SSL A password containing @ Not started
+ toggle, write-privilege warning connects
+1.5 Schema refresh (hash), edit (re- Refresh on an unchanged DB Not started
+ test first), soft delete shows "No changes"
+2.1 Chat template at inference, Demo questions return Not started
+ identical system prompt to parseable SQL
+ training
+2.2 test.jsonl from Spider dev, Both files frozen, never trained Not started
+ pg_test.jsonl with 50 demo- on
+ DB questions
+2.3 Baseline evaluation of Metrics table filled with real Not started
+ checkpoint-200 vs checkpoint- numbers
+ 875
+2.4 Local schema linker + FK join Full pipeline runs with network Not started
+ planner replaces GPT-4o intent off and LLM_FALLBACK=off
+ and planner
+2.5 Optional: merge LoRA, convert to CPU latency under 10 s per Not started
+ GGUF Q4, serve with llama.cpp question
+ on CPU
+2.6 Retrain with early stopping + Best checkpoint picked Not started
+ PostgreSQL targets (only if 2.3 automatically; EX recorded
+ shows a gap)
+3.1 validator.py + 30-query destructive set all Not started
+ BLOCKED
+ test_validator.py
+ Page 3 of 26
+DataSphere AI -- 60% Implementation Plan
+Step What Claude Code does in one Done when Status
+ session
+3.2 Validator node + Qwen self- 80% of FIXABLE become Not started
+ correction loop (max 3) APPROVED on pg_test.jsonl Not started
+ Not started
+4.1 audit_events migration + UPDATE on audit_events fails Not started
+ in a test Not started
+ immutability triggers Not started
+ One question writes one Not started
+4.2 Trace ID flow Node FastAPI, complete event chain Not started
+ event writing per stage Not started
+ A DELETE that bypasses the Not started
+5.1 executeReadOnly , per- validator fails with 25006 Not started
+ Not started
+ connection pools, error mapping Raw SQL in a request body is Not started
+ ignored
+5.2 POST /api/ask + rerun by trace
+ A 1,000-row result paginates
+ ID; never SQL from the client and exports
+5.3 Results grid (50 rows a page) + Line, bar, pie, KPI and table
+ CSV export tests pass
+6.1 recommendChart + Vitest tests The three demo questions
+ render the right charts
+6.2 ChartView with Recharts +
+ manual override Every chart shows an insight;
+ zero API calls
+6.3 Local template insights (no LLM)
+ A Viewer opens a chart an
+6.4 saved_insights + Viewer page Editor pinned
+6.5 Admin audit-log viewer + CSV The blocked demo trace is
+ export visible end to end
+7.1 Switch to AES-256-GCM + re- Tampered ciphertext is
+ encryption script rejected
+7.2 GitHub Actions CI for Jest, Green on push
+ pytest, Vitest
+ Every checklist item ticked Not started
+7.3 SDD alignment checklist Not started
+ Full script runs in under 6
+7.4 Demo rehearsal (twice) with minutes
+ network off
+ Page 4 of 26
+DataSphere AI -- 60% Implementation Plan
+Phase map and timeline
+The plan runs 6 weeks in two parallel tracks. The critical path is P1 P3 P5 P6: access
+fixes, then the validator, then execution, then charts. A slip there moves the milestone; a
+slip anywhere else does not.
+6-week plan · two tracks, 8 phases, gates G0 to G7
+Read it top-down by week. Both tracks meet at the /api/ask contract, and from week 3
+nothing reaches a real database without passing the validator (P3) and the read-only
+executor (P5). If your 60% date isn't 6 weeks away, re-map the same order onto the real
+dates. The cut order is in the last section.
+Phase 0 -- Repo hygiene (days 1­2, both of you)
+Nothing else is safe to change until the code has history, installs cleanly on another
+machine, and runs without a GPU.
+ Git first. Put datasphere-ai/ under git, or merge it into your existing DataSphere--
+ FYP repo. Push to a private GitHub repo and use one branch per phase ( fix/rbac ,
+ feat/validator ...). Git-ignore .env , model weights, checkpoint-*/ , data/raw/
+ and Spider/BIRD files. Keep the LoRA adapter (tens of MB) on Hugging Face Hub or
+ Google Drive, with the download link in the README.
+ Dependencies. Split into requirements.txt (FastAPI, LangGraph, sqlglot==30.22.0
+ (the validator was tested on this version; expression class names change between
+ major versions), torch CPU build, transformers, peft, accelerate) and requirements-
+ gpu.txt (adds bitsandbytes). Pin exact versions with pip freeze from the
+ environment that works today.
+ Page 5 of 26
+DataSphere AI -- 60% Implementation Plan
+ CPU fallback. At model load, branch on torch.cuda.is_available() . On a GPU, keep
+ the 4-bit load. On CPU, load the base model in float32 and run merge_and_unload() on
+ the adapter once at startup, so each request skips the adapter overhead.
+ Timeouts. Raise the NodeFastAPI timeout for the query route to 90 s, and add GET
+ /health on FastAPI that reports model_loaded and the device. A slow CPU answer
+ then stays slow instead of turning into a 502.
+ Config. Add a .env.example for both services (DB URL, ENCRYPTION_KEY ,
+ INTERNAL_SERVICE_KEY , OPENAI_API_KEY , LLM_FALLBACK=off , LLM_DAILY_CAP=50 ;
+ the OpenAI key stays optional) and a README with exact setup steps.
+ Demo database. Create a seeded PostgreSQL demo DB (customers, products, orders,
+ order_items, roughly 5k rows with real dates) plus a read-only role datasphere_ro
+ that has only SELECT . Every test, evaluation and the live demo use this database.
+Gate G0: your partner clones the repo on a laptop with no GPU, follows the README, and
+gets SQL back for one question.
+Phase 1 -- Fix Phase 1 bugs and finish M2 (week 1­2, Node/React
+track)
+The root cause of the Editor and schema bugs is the same: data is scoped to created_by
+instead of to a workspace. Fix that one thing and both bugs disappear.
+1. Workspace scoping. Add a workspaces table, add workspace_id to users and
+db_connections , and migrate existing rows into one default workspace. Every list query
+then filters on workspace_id = req.user.workspaceId ; put workspaceId in the JWT so
+the filter needs no extra lookup. Agree on this role matrix with your supervisor, then
+enforce it in one requirePermission() middleware:
+Action Admin Editor Viewer
+Manage users, create/edit/delete connections Yes No No
+View connections and schema Yes Yes Yes
+Ask questions, run queries Yes Yes No
+Pin charts to Saved Insights Yes Yes No
+View Saved Insights Yes Yes Yes
+View audit log Yes No No
+ Page 6 of 26
+DataSphere AI -- 60% Implementation Plan
+2. Ownership check on every :id route. Write one middleware, loadConnection , that
+fetches the connection by id AND workspace and returns 404 (not 403) when it isn't
+there. A 404 doesn't confirm to an attacker that the id exists. Use it on schema, query,
+refresh and delete:
+ async function loadConnection(req, res, next) {
+ const conn = await DbConnection.findOne({
+ where: { id: req.params.connectionId, workspaceId: req.user.workspaceId
+ },
+ });
+ if (!conn) return res.status(404).json({ error: 'Connection not found' });
+ req.connection = conn;
+ next();
+ }
+3. Connection robustness. Stop building URI strings and pass a pg config object ( host ,
+ port , user , password , database ), which removes the @ and : password bug entirely.
+Add an SSL toggle, defaulting on for cloud hosts (Supabase, Neon, RDS). Add the read-
+only privilege check from the Module 2 connector: warn when the user can
+INSERT/UPDATE/DELETE.
+4. M2 completion.
+ Refresh schema: re-run extraction, store a SHA-256 hash of the schema JSON, update
+ last_synced_at , and show "No changes" when the hash matches.
+ Edit connection: re-test before saving, never save untested credentials.
+ Delete connection: soft delete ( deleted_at ), so audit events that reference it keep a
+ valid foreign key.
+5. Viewer role. Viewers get the schema viewer and Saved Insights (built in Phase 6), which
+gives the role a real purpose without building M8.
+Gate G1: an Editor logs in, sees the Admin's connection, and gets SQL back. A user from
+workspace B gets 404 on workspace A's schema URL.
+Phase 2 -- Model fixes and real numbers (weeks 1­3, Python/AI
+track)
+The prompt-format mismatch is probably costing more accuracy than the overfitting, and
+it is a 10-line fix. Do it first, then measure, then retrain.
+1. Apply the chat template at inference (day 1). Use the exact system string from training.
+Decode only the new tokens:
+ Page 7 of 26
+DataSphere AI -- 60% Implementation Plan
+messages = [
+ {"role": "system", "content": TRAIN_SYSTEM_PROMPT}, # identical
+to training
+ {"role": "user", "content": f"Question: {question} Schema:
+{schema_ddl}"},
+]
+prompt = tokenizer.apply_chat_template(messages, tokenize=False,
+add_generation_prompt=True)
+inputs = tokenizer(prompt, return_tensors="pt").to(model.device)
+out = model.generate(**inputs, max_new_tokens=256, do_sample=False)
+sql = tokenizer.decode(out[0][inputs["input_ids"].shape[1]:],
+skip_special_tokens=True).strip()
+2. Build a real test set (days 2­3). There are two sets, both frozen once built and never
+trained on:
+ test.jsonl from the Spider dev split (1,034 questions, SQLite databases). This is
+ comparable with published Text-to-SQL results.
+ pg_test.jsonl : 50 hand-written questions on your demo DB with gold PostgreSQL.
+ This measures what your users actually get.
+3. Measure the baseline. Run evaluate_model.py on checkpoint-200 and checkpoint-
+875 with the chat template. Report these four metrics:
+Metric Definition
+Valid-SQL rate % of outputs that sqlglot parses
+SELECT-only rate % of outputs the validator does not block
+Execution Accuracy (EX) % whose result rows equal the gold query's rows
+Avg latency (s) Generation time per question, GPU and CPU
+4. Retrain with early stopping (week 2, only if step 3 shows a gap). Evaluate every 50
+steps and keep the best checkpoint automatically. In older transformers versions the
+argument is evaluation_strategy :
+ args = SFTConfig(..., eval_strategy="steps", eval_steps=50, save_steps=50,
+ load_best_model_at_end=True,
+ metric_for_best_model="eval_loss",
+ greater_is_better=False, save_total_limit=3)
+ trainer = SFTTrainer(..., args=args, callbacks=
+ [EarlyStoppingCallback(early_stopping_patience=3)])
+ Page 8 of 26
+DataSphere AI -- 60% Implementation Plan
+To close the dialect gap, transpile the training targets from SQLite to PostgreSQL with
+ sqlglot.transpile(sql, read="sqlite", write="postgres") . Add about 200
+PostgreSQL-specific examples on the demo schema ( date_trunc , ILIKE , ::numeric
+casts, INTERVAL ). Until then, the validator's transpile step in Phase 3 covers most of the
+gap.
+5. Local-first AI: replace GPT-4o in intent and planning (week 2, step 2.4). Today every
+question costs two GPT-4o calls. After this step it costs zero. A 1.5B model is too weak to
+produce reliable intent JSON, so intent and planning become deterministic code, and
+Qwen does only the job it was trained for: question + schema SQL.
+ Schema linker. Matches question words to table and column names (snake_case split,
+ plural-insensitive, fuzzy ratio 85 with rapidfuzz), plus a small per-workspace synonym
+ map ( revenue orders.total ). A table-name match beats column matches.
+ Operation hints. Keyword rules from your SDD table: total/sum SUM, average 
+ AVG, how many COUNT, "by/per X" GROUP BY, "top N" LIMIT.
+ Confidence. 60% weight on the share of content words linked, 40% on whether any
+ table was found. Any word that matches columns in two different tables caps
+ confidence at 0.60. That triggers the existing clarification flow ("Did you mean
+ products.name or customers.name?") instead of a guess.
+ Join planner. A breadth-first search over the foreign-key graph finds the shortest join
+ path between the linked tables. If there is no path, the system asks the user instead of
+ inventing a join.
+ Pruned prompt. Only the linked tables and join path go into Qwen's prompt, not the
+ whole schema. A shorter prompt is faster on CPU and usually more accurate for small
+ models.
+Reference implementation ( schema_linker.py ). I tested it on a demo schema: "total
+revenue by city" SUM, group by city, join orderscustomers, confidence 1.0; "show
+name" ambiguous, confidence 0.60, clarification; "how many widgets were sold" 
+confidence 0.0, clarification.
+ import re
+ from collections import deque
+ from rapidfuzz import fuzz
+ OPS = {"total": "SUM", "sum": "SUM", "average": "AVG", "avg": "AVG", "mean":
+ "AVG",
+ "count": "COUNT", "how many": "COUNT", "number of": "COUNT",
+ "maximum": "MAX", "highest": "MAX",
+ "minimum": "MIN", "lowest": "MIN"}
+ STOP = {"the", "a", "an", "of", "by", "in", "for", "per", "and", "or", "to",
+ "show", "me", "what", "is",
+ Page 9 of 26
+DataSphere AI -- 60% Implementation Plan
+ "are", "list", "give", "all", "with", "each", "which", "top", "last",
+ "this", "year", "month",
+ "total", "average", "count", "how", "many", "number", "from", "on",
+ "at", "who", "most",
+ "was", "were", "did", "do", "does", "has", "have", "had", "be",
+ "been", "get", "find"}
+ def words(name): # "order_items" -> ["order", "items"]
+ return re.sub(r"([a-z])([A-Z])", r"\1 \2", name).replace("_", "
+ ").lower().split()
+ def singular(w):
+ return w[:-3] + "y" if w.endswith("ies") else w[:-1] if w.endswith("s")
+ and len(w) > 3 else w
+ def link_schema(question, schema, synonyms=None, threshold=85):
+ """schema = {table: {col: type}}, synonyms = {"revenue":
+ "orders.total"}"""
+ q = question.lower()
+ tokens = [singular(t) for t in re.findall(r"[a-z0-9]+", q) if t not in
+ STOP]
+ links, ambiguous = {}, {}
+ for tok in tokens:
+ cands = []
+ for table, cols in schema.items():
+ if fuzz.ratio(tok, singular(" ".join(words(table)))) >=
+ threshold:
+ cands.append(table)
+ for col in cols:
+ cw = [singular(w) for w in words(col) if w != "id"]
+ if cw and max(fuzz.ratio(tok, w) for w in cw) >= threshold:
+ cands.append(f"{table}.{col}")
+ if any("." not in c for c in cands): # a table-name match beats
+ column matches
+ cands = [c for c in cands if "." not in c]
+ if synonyms and tok in synonyms:
+ cands = [synonyms[tok]]
+ if len({c.split(".")[0] for c in cands if "." in c}) > 1 and not
+ any("." not in c for c in cands):
+ ambiguous[tok] = cands
+ if cands:
+ links[tok] = cands
+ col_words = {t for t, cs in links.items() if any("." in c for c in cs)}
+ ops = sorted({op for k, op in OPS.items() if re.search(rf"\b{k}\b", q)
+ and singular(k) not in col_words})
+ if "SUM" in ops and len(ops) > 1 and not re.search(r"\bsum\b", q):
+ Page 10 of 26
+DataSphere AI -- 60% Implementation Plan
+ ops.remove("SUM") # "average order total": "total" names the column,
+ not the operation
+ group = re.findall(r"\b(?:by|per|for each) ([a-z_ ]+?)(?:\s+
+ (?:in|for|during|last|this)\b|$)", q)
+ limit = re.search(r"\btop (\d+)\b", q)
+ covered = len(links) / max(len(tokens), 1)
+ has_table = any(c for cs in links.values() for c in cs)
+ confidence = round(0.6 * covered + 0.4 * has_table, 2)
+ if ambiguous:
+ confidence = min(confidence, 0.6) # always ask instead of guessing
+ between tables
+ return {"links": links, "ambiguous": ambiguous, "operations": ops,
+ "group_by": group,
+ "limit": int(limit.group(1)) if limit else None, "confidence":
+ max(confidence, 0.0)}
+ def join_path(tables, fks):
+ """fks = [("orders","customer_id","customers","id"), ...]; BFS over the
+ FK graph"""
+ graph = {}
+ for a, ac, b, bc in fks:
+ graph.setdefault(a, []).append((b, f"{a}.{ac} = {b}.{bc}"))
+ graph.setdefault(b, []).append((a, f"{a}.{ac} = {b}.{bc}"))
+ tables = list(dict.fromkeys(tables))
+ if len(tables) < 2:
+ return tables, []
+ used, joins = {tables[0]}, []
+ for target in tables[1:]:
+ if target in used:
+ continue
+ prev, queue = {t: None for t in used}, deque(used)
+ while queue:
+ node = queue.popleft()
+ if node == target:
+ break
+ for nxt, cond in graph.get(node, []):
+ if nxt not in prev:
+ prev[nxt] = (node, cond); queue.append(nxt)
+ if target not in prev:
+ return None, [] # no FK path: ask the user instead of guessing
+ node, path = target, []
+ while prev[node] is not None:
+ path.append((node, prev[node][1])); node = prev[node][0]
+ Page 11 of 26
+DataSphere AI -- 60% Implementation Plan
+ for t, cond in reversed(path):
+ if t not in used:
+ used.add(t); joins.append(cond)
+ return sorted(used), joins
+The API rule. LLM_FALLBACK=off is the default. When switched on, the external LLM is
+called only after 3 failed local attempts. Its answers are cached by hash(question +
+schema hash), it is capped by LLM_DAILY_CAP , and every call writes an audit event with
+token counts. Report "external API calls per 100 questions" in SDD 4.2; the target in local
+mode is 0. The viva story becomes: a fine-tuned local model plus deterministic schema
+linking, with an optional, measured LLM fallback.
+Gate G2: SDD 4.2 has real EX, Valid-SQL and SELECT-only numbers on both test sets, plus
+the train/validation loss curve showing where early stopping triggered.
+Phase 3 -- M5 Validator and auto-correction (weeks 2­3, Python/AI
+track)
+This is the gate that must exist before any execution. It parses the SQL into a syntax tree
+with sqlglot instead of searching for keywords. That fixes the substring bug: a column
+named created_at contains "CREATE" but is not a CREATE statement. Every query gets
+one of three verdicts:
+ APPROVED -- safe and matches the schema; the SQL comes back with a LIMIT 1000
+ added.
+ FIXABLE -- a syntax error, unknown table or unknown column. Send it back to the
+ generator with the error message.
+ BLOCKED -- any write or dangerous operation. Never retried; logged as a security
+ event.
+The validator ( validator.py ), tested against the cases below:
+ import difflib
+ import sqlglot
+ from sqlglot import exp
+ from sqlglot.errors import ParseError, OptimizeError
+ from sqlglot.optimizer.qualify import qualify
+ FORBIDDEN = tuple(getattr(exp, n) for n in (
+ "Insert", "Update", "Delete", "Drop", "Create", "Alter", "AlterTable",
+ "Merge", "TruncateTable", "Command", "Grant", "Copy") if hasattr(exp, n))
+ DENY_FUNCS = {"pg_sleep", "pg_read_file", "pg_read_binary_file", "pg_ls_dir",
+ "lo_import",
+ "lo_export", "dblink", "dblink_exec", "set_config",
+ Page 12 of 26
+DataSphere AI -- 60% Implementation Plan
+ "pg_terminate_backend",
+ "pg_cancel_backend", "pg_reload_conf"}
+ ROW_CAP = 1000
+ def validate_sql(sql: str, schema: dict) -> dict:
+ """schema = {"orders": {"id": "int", "total": "numeric"}, ...}"""
+ trace = []
+ try:
+ stmts = [s for s in sqlglot.parse(sql, read="postgres") if s is not
+ None]
+ except ParseError:
+ try: # Spider-trained output is often SQLite-flavoured: transpile it
+ stmts = [sqlglot.parse_one(sql, read="sqlite")]
+ trace.append("transpiled sqlite -> postgres")
+ except ParseError as e:
+ return {"status": "FIXABLE", "errors": [f"Syntax error:
+ {e.errors[0]['description']}"], "trace": trace}
+ if len(stmts) != 1:
+ return {"status": "BLOCKED", "errors": ["Exactly one statement is
+ allowed"], "trace": trace}
+ tree = stmts[0]
+ if not isinstance(tree, (exp.Select, exp.Union, exp.Except,
+ exp.Intersect)):
+ return {"status": "BLOCKED", "errors": [f"Only SELECT is allowed, got
+ {tree.key.upper()}"], "trace": trace}
+ for node in tree.walk():
+ if isinstance(node, FORBIDDEN):
+ return {"status": "BLOCKED", "errors": [f"Write operation inside
+ query: {node.key.upper()}"], "trace": trace}
+ if isinstance(node, exp.Select) and node.args.get("into"):
+ return {"status": "BLOCKED", "errors": ["SELECT INTO creates a
+ table"], "trace": trace}
+ if isinstance(node, exp.Func):
+ name = (node.name if isinstance(node, exp.Anonymous) else
+ node.sql_name()).lower()
+ if name in DENY_FUNCS:
+ return {"status": "BLOCKED", "errors": [f"Function not
+ allowed: {name}"], "trace": trace}
+ trace.append("read-only check passed")
+ known = {t.lower(): t for t in schema}
+ ctes = {c.alias_or_name.lower() for c in tree.find_all(exp.CTE)}
+ errors = []
+ for t in tree.find_all(exp.Table):
+ Page 13 of 26
+DataSphere AI -- 60% Implementation Plan
+ if t.name.lower() not in known and t.name.lower() not in ctes:
+ hint = difflib.get_close_matches(t.name.lower(), known, n=1)
+ errors.append(f"Unknown table '{t.name}'" + (f" (did you mean
+ '{known[hint[0]]}'?)" if hint else ""))
+ if errors:
+ return {"status": "FIXABLE", "errors": errors, "trace": trace}
+ try:
+ qualify(tree.copy(), schema=schema, dialect="postgres",
+ validate_qualify_columns=True)
+ except OptimizeError as e:
+ return {"status": "FIXABLE", "errors": [f"Schema mismatch: {e}"],
+ "trace": trace}
+ trace.append("schema check passed")
+ if isinstance(tree, exp.Select):
+ if tree.args.get("limit") is None:
+ tree = tree.limit(ROW_CAP); trace.append(f"added LIMIT
+ {ROW_CAP}")
+ else:
+ tree = exp.select("*").from_(tree.subquery("q")).limit(ROW_CAP);
+ trace.append(f"wrapped with LIMIT {ROW_CAP}")
+ return {"status": "APPROVED", "sql": tree.sql(dialect="postgres",
+ pretty=True), "errors": [], "trace": trace}
+The retry loop in LangGraph. Replace the current refine_sql step with a validator node
+and a conditional edge. The corrector re-calls the generator with the failed SQL plus the
+error list. Each retry re-prompts Qwen with the validator's hint ("did you mean 'orders'?").
+An external LLM is tried only when LLM_FALLBACK=on:
+ def route_after_validation(state):
+ status = state["validation"]["status"]
+ if status == "APPROVED" or status == "BLOCKED":
+ return status.lower()
+ return "retry" if state["attempts"] < 3 else "failed"
+ graph.add_edge("generator", "validator")
+ graph.add_conditional_edges("validator", route_after_validation,
+ {"approved": END, "blocked": END, "failed": END, "retry": "corrector"})
+ graph.add_edge("corrector", "validator")
+Test cases (these become test_validator.py ; all verified):
+ Page 14 of 26
+DataSphere AI -- 60% Implementation Plan
+Input Expected Why it matters
+ The old substring bug
+SELECT created_at, total FROM APPROVED + LIMIT
+ Stacked statements
+orders A delete hidden inside a
+ SELECT
+SELECT 1; DROP TABLE orders BLOCKED Creates a table despite
+ starting with SELECT
+WITH d AS (DELETE FROM orders BLOCKED Denial of service
+ Privilege change
+RETURNING *) SELECT * FROM d Unknown column, feeds the
+ retry
+SELECT * INTO backup FROM BLOCKED Hint the generator can use
+orders
+ Set operations still capped
+SELECT pg_sleep(100) BLOCKED
+GRANT ALL ON orders TO bob BLOCKED
+SELECT amount FROM orders FIXABLE
+SELECT * FROM order FIXABLE, "did you
+ mean 'orders'?"
+SELECT region ... UNION
+SELECT name ... APPROVED, wrapped
+ with LIMIT
+Also return the trace list to the frontend and render it as the validation panel from
+mockups M9 and M10. That covers UC-5.4 at almost no extra cost.
+Gate G3: the full 30-query destructive set returns BLOCKED, and on pg_test.jsonl at
+least 80% of FIXABLE queries become APPROVED within 3 attempts (your SDD's AI-BO-4
+target).
+Phase 4 -- M9 audit log foundation (week 3, Node/React track)
+The audit log is built before execution so the very first real query is already traced. Use an
+append-only event table instead of one updatable row per query. Each pipeline stage
+adds a row under the same trace_id , so nothing ever needs an UPDATE, and the
+database can forbid UPDATE outright.
+CREATE TABLE audit_events (
+id BIGSERIAL PRIMARY KEY,
+trace_id UUID NOT NULL,
+workspace_id INT NOT NULL REFERENCES workspaces(id),
+user_id INT REFERENCES users(id),
+connection_id INT REFERENCES db_connections(id),
+ Page 15 of 26
+DataSphere AI -- 60% Implementation Plan
+ event_type TEXT NOT NULL, -- QUESTION, INTENT, GENERATED,
+VALIDATED, BLOCKED,
+ -- EXECUTED, EXEC_FAILED,
+LOGIN_FAILED, LOCKOUT, ROLE_CHANGED...
+ severity TEXT NOT NULL DEFAULT 'INFO'
+ CHECK (severity IN ('INFO','WARN','SECURITY','ERROR')),
+ payload JSONB NOT NULL DEFAULT '{}', -- prompt, sql, errors,
+row_count; never row data
+ latency_ms INT,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX ON audit_events (workspace_id, created_at DESC);
+CREATE INDEX ON audit_events (trace_id);
+CREATE FUNCTION audit_events_immutable() RETURNS trigger AS $$
+BEGIN RAISE EXCEPTION 'audit_events is append-only'; END;
+$$ LANGUAGE plpgsql;
+CREATE TRIGGER audit_no_update_delete BEFORE UPDATE OR DELETE ON audit_events
+ FOR EACH ROW EXECUTE FUNCTION audit_events_immutable();
+CREATE TRIGGER audit_no_truncate BEFORE TRUNCATE ON audit_events
+ FOR EACH STATEMENT EXECUTE FUNCTION audit_events_immutable();
+The design rules behind it:
+ One writer. Node creates the trace_id when a question arrives and sends it to
+ FastAPI in an X-Trace-Id header. FastAPI returns its per-stage trace (intent, plan,
+ each validation attempt, timings) in the response, and Node writes all the events. The
+ Python service never needs system-database credentials.
+ Security events are first-class. BLOCKED queries, failed logins, lockouts, role changes
+ and connection create/delete all write SECURITY or WARN rows. This is the data the
+ anomaly detection in UC-9.3 will need later.
+ Operational logs stay separate. Add Winston for app logs (JSON lines, daily rotation)
+ with a redaction rule for passwords, connection strings and JWTs. Audit events are
+ business records; Winston logs are for debugging.
+ Admin log viewer (week 5). A table filtered by event type, severity, user and date.
+ Clicking a trace ID opens the full journey of one question, from prompt to chart. Add a
+ CSV export button (UC-9.5).
+Gate G4: a test that tries UPDATE audit_events fails with the trigger's error, and one
+question produces a complete, ordered event chain under a single trace ID.
+ Page 16 of 26
+DataSphere AI -- 60% Implementation Plan
+Phase 5 -- M6 read-only execution (week 4, Node/React track)
+Execution lives in Node, because Node is the only service that can decrypt credentials. It
+is the second, independent lock after the validator: even if the validator misses
+something, PostgreSQL itself refuses to write.
+The trust rule: the server never executes SQL sent by the browser. The client sends only
+a question, or a traceId to re-run. Node reads the approved SQL from that trace's
+VALIDATED audit event, scoped to the user's workspace. Otherwise anyone with dev
+tools could POST DROP TABLE straight to the execute endpoint, bypassing the validator
+entirely.
+Flow. POST /api/ask runs the pipeline. If the verdict is APPROVED, it executes
+immediately and returns SQL, trace and rows in one response, which is the fastest
+experience for non-technical users. POST /api/queries/:traceId/rerun re-executes a
+stored approved query (used later for refreshing dashboards).
+const { Pool, types } = require('pg');
+const NUMERIC = new Set([20, 21, 23, 700, 701, 1700]); // int8, int2, int4,
+float4, float8, numeric
+const TEMPORAL = new Set([1082, 1114, 1184]); // date, timestamp,
+timestamptz
+const kindOf = oid => NUMERIC.has(oid) ? 'number' : TEMPORAL.has(oid) ?
+'date' : oid === 16 ? 'boolean' : 'text';
+// pg returns numeric/bigint as strings; charts need numbers (only for this
+query, not globally)
+const chartTypes = {
+ getTypeParser: (oid, format) => (oid === 1700 || oid === 20) ? Number :
+types.getTypeParser(oid, format),
+};
+const pools = new Map(); // connectionId -> Pool; call evictPool(id) on
+edit/delete
+function getPool(conn) {
+ if (!pools.has(conn.id)) {
+ pools.set(conn.id, new Pool({
+ ...decryptConfig(conn), max: 5, idleTimeoutMillis: 60_000,
+connectionTimeoutMillis: 5_000,
+ options: '-c default_transaction_read_only=on',
+ }));
+ }
+ return pools.get(conn.id);
+}
+ Page 17 of 26
+DataSphere AI -- 60% Implementation Plan
+async function executeReadOnly(conn, approvedSql) {
+ const client = await getPool(conn).connect();
+ const started = Date.now();
+ let broken = null;
+ try {
+ await client.query('BEGIN READ ONLY');
+ await client.query("SET LOCAL statement_timeout = '30s'");
+ const res = await client.query({ text: approvedSql, rowMode: 'array',
+types: chartTypes });
+ return {
+ columns: res.fields.map(f => ({ name: f.name, kind:
+kindOf(f.dataTypeID) })),
+ rows: res.rows, // arrays: duplicate column names
+can't overwrite each other
+ rowCount: res.rows.length,
+ truncated: res.rows.length >= 1000,
+ durationMs: Date.now() - started,
+ };
+ } catch (err) {
+ broken = err;
+ throw err;
+ } finally {
+ await client.query('ROLLBACK').catch(() => {}); // never COMMIT:
+nothing to keep
+ // SQL errors carry a 5-char SQLSTATE (25006, 57014...) and leave the
+connection usable;
+ // socket errors (ECONNRESET...) also have a code, so test the format,
+then destroy the client
+ client.release(broken && !/^[0-9A-Z]{5}$/.test(broken.code || '') ?
+broken : undefined);
+ }
+}
+The design choices behind it:
+ Defence in depth. The session is read-only at login, the transaction is READ ONLY , the
+ transaction always ends in ROLLBACK, and the demo uses the datasphere_ro role
+ that only has SELECT. That is four separate layers after the validator. Caveat:
+ Supabase's transaction pooler (port 6543) and PgBouncer reject startup options . If a
+ connection fails with that error, connect on the direct port (5432), or drop the
+ options line and rely on BEGIN READ ONLY .
+ Per-connection pools instead of a new connection per query. This meets SDD SCA-2
+ (100 concurrent requests) and is faster. Update SDD 3.1.2, which says "short-lived
+ connections".
+ Page 18 of 26
+DataSphere AI -- 60% Implementation Plan
+Column kinds ( number , date , text ) are returned with the rows. That is exactly what
+the chart recommender needs, so it never has to guess types from values.
+Error mapping.
+PostgreSQL Meaning What the user sees Audit severity
+code Statement timeout
+ "Query took over 30 s, WARN
+57014
+ try a narrower question"
+25006 Write attempted in "Blocked for safety" SECURITY (the
+ read-only transaction validator missed it)
+42P01 / 42703 Unknown table / "Schema may have WARN
+ column changed" + Refresh
+ button
+Frontend. A results grid paginated at 50 rows a page on the client (the cap is 1,000 rows),
+a header showing row count, duration and a "truncated at 1,000" note, and a CSV export
+button (UC-6.6).
+Gate G5: on the demo DB, a question returns real rows in under 10 s on GPU. Calling the
+execute path with a hand-written DELETE (bypassing the validator in a test) fails with
+25006 and writes a SECURITY event.
+Phase 6 -- M7 visualization, insights and Saved Insights (week 5,
+both tracks)
+This is the phase the examiner actually sees, so it gets a full week. It is also where an SDD
+bug gets fixed: in Algorithm 10, the bar-chart rule ("category + number") is checked before
+the pie rule, and every pie case also matches it. So the pie chart can never be returned.
+1. Chart recommender (frontend, recommendChart.js ). It uses the column kinds from
+Phase 5 plus the user's question text, passed as the third argument. A pie chart is chosen
+only when the question asks about parts of a whole ("share", "breakdown", "percentage").
+That is the one case where a pie beats a bar.
+ Page 19 of 26
+DataSphere AI -- 60% Implementation Plan
+ export function recommendChart(columns, rows, intentType = '') {
+ const of = kind => columns.flatMap((c, i) => (c.kind === kind ? [i] : []));
+ const nums = of('number'), dates = of('date'), texts = of('text');
+ if (rows.length === 0) return { type: 'empty' };
+ if (rows.length === 1 && nums.length >= 1) return { type: 'kpi', values:
+ nums };
+ if (dates.length && nums.length) return { type: 'line', x: dates[0], y:
+ nums.slice(0, 4) };
+ if (texts.length && nums.length) {
+ const isProportion =
+ /proportion|share|breakdown|distribution|percent/i.test(intentType);
+ const allPositive = rows.every(r => r[nums[0]] > 0);
+ if (isProportion && nums.length === 1 && rows.length <= 8 && allPositive)
+ return { type: 'pie', label: texts[0], value: nums[0] };
+ if (new Set(rows.map(r => r[texts[0]])).size <= 30)
+ return { type: 'bar', x: texts[0], y: nums.slice(0, 4) };
+ }
+ return { type: 'table' };
+ }
+2. Rendering. Install recharts and build one ChartView component that switches on the
+type: KPI cards, bar, line, pie and table. Add a dropdown to override the type manually
+(UC-7.3), greying out types that don't fit the data, such as a line chart with no date
+column. Keep a "Data" tab with the results grid next to every chart.
+3. Local insights, no LLM (step 6.3). Insights are computed from the rows and written
+with sentence templates, so they cost nothing, never hallucinate a number, and work
+offline. Bar and pie charts get the leader and its share, the runner-up, and the lowest item.
+Line charts get the overall rise or fall, the peak, and any point more than 2 standard
+deviations from the mean. Label the text "Auto-generated summary" in the UI. Tested
+output: "East leads with 39% of total revenue, ahead of North (34%)." and "Revenue rose
+50% over the period."
+ const fmt = n => Math.abs(n) >= 1e6 ? `${(n / 1e6).toFixed(1)}M` :
+ Math.abs(n) >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : `${+n.toFixed(2)}`;
+ const pct = n => `${Math.round(n * 100)}%`;
+ const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+ export function buildInsights(chart, columns, rows) {
+ const out = [];
+ if (chart.type === 'bar' || chart.type === 'pie') {
+ const label = chart.x ?? chart.label, value = Array.isArray(chart.y) ?
+ chart.y[0] : chart.value;
+ const sorted = [...rows].sort((a, b) => b[value] - a[value]);
+ const total = rows.reduce((s, r) => s + r[value], 0);
+ Page 20 of 26
+DataSphere AI -- 60% Implementation Plan
+ const [first, second] = sorted, last = sorted.at(-1);
+ if (total > 0) out.push(`${first[label]} leads with ${pct(first[value] /
+ total)} of total ${columns[value].name}` +
+ (second ? `, ahead of ${second[label]} (${pct(second[value] /
+ total)}).` : '.'));
+ if (sorted.length > 2) out.push(`${last[label]} is lowest at
+ ${fmt(last[value])}.`);
+ }
+ if (chart.type === 'line') {
+ const x = chart.x, y = chart.y[0];
+ const pts = [...rows].sort((a, b) => new Date(a[x]) - new Date(b[x]));
+ const a = pts[0][y], b = pts.at(-1)[y];
+ if (pts.length >= 2 && a !== 0) out.push(`${cap(columns[y].name)} ${b >=
+ a ? 'rose' : 'fell'} ${pct(Math.abs(b - a) / Math.abs(a))} over the
+ period.`);
+ const peak = pts.reduce((m, r) => (r[y] > m[y] ? r : m));
+ out.push(`The peak was ${fmt(peak[y])} on ${new
+ Date(peak[x]).toISOString().slice(0, 10)}.`);
+ const vals = pts.map(r => r[y]), mean = vals.reduce((s, v) => s + v, 0) /
+ vals.length;
+ const sd = Math.sqrt(vals.reduce((s, v) => s + (v - mean) ** 2, 0) /
+ vals.length);
+ const outliers = sd > 0 ? pts.filter(r => Math.abs(r[y] - mean) > 2 *
+ sd).length : 0;
+ if (outliers) out.push(`${outliers} point${outliers > 1 ? 's are' : '
+ is'} unusually far from the average.`);
+ }
+ return out;
+ }
+4. Saved Insights (UC-7.5, and the Viewer's purpose). Add a saved_insights table
+( workspace_id , created_by , title , trace_id , chart_config JSONB ). It stores the
+query reference and chart settings, never the result data, and opening an insight re-runs
+the query through the rerun endpoint. Editors pin charts and everyone can view them.
+When you build M8 after 60%, a dashboard widget is just a saved insight plus grid
+coordinates, so nothing here is thrown away.
+Also build the admin audit-log viewer from Phase 4 this week.
+Gate G6: "monthly revenue in 2025" gives a line chart, "revenue by region" gives a bar
+chart, and "share of orders by category" gives a pie chart, each with an insight paragraph.
+An Editor pins one, and a Viewer opens it.
+ Page 21 of 26
+DataSphere AI -- 60% Implementation Plan
+Phase 7 -- Tests and SDD alignment (written with each phase,
+finished in week 6)
+Tests are written alongside each phase, not saved for the end. Week 6 only adds coverage,
+CI, and the document rewrite. The rule for Chapter 5: it reports only tests that run,
+copied from real test output.
+Test suites to create:
+File Tool What it proves
+ Jest +
+backend/tests/auth.test.js Supertest Registration
+backend/tests/rbac.test.js validation, login,
+backend/tests/ownership.test.js Jest + lockout after 5
+backend/tests/crypto.test.js Supertest failures, JWT
+backend/tests/execution.test.js expiry
+ Jest +
+backend/tests/audit.test.js Supertest The full role matrix
+ via test.each
+ Jest (role × endpoint 
+ expected status)
+ Jest + demo
+ DB Workspace B gets
+ 404 on every
+ Jest + demo workspace-A
+ DB resource
+ Encrypt/decrypt
+ round trip;
+ tampered
+ ciphertext is
+ rejected
+ SELECT returns
+ rows; DELETE fails
+ with 25006;
+ timeout maps to
+ 57014
+ UPDATE/DELETE
+ on audit_events
+ is rejected; one
+ question gives one
+ complete trace
+ Page 22 of 26
+DataSphere AI -- 60% Implementation Plan
+File Tool What it proves
+ai-service/tests/test_validator.py pytest The 30-query
+ (parametrized) destructive set
+ai-service/tests/test_pipeline.py plus valid and
+ fixable cases
+frontend/src/__tests__/recommendChart.test.
+js pytest, LLM FIXABLE retry 
+ mocked APPROVED;
+ BLOCKED never
+ retries; 3 failures 
+ failed
+ Vitest Line, bar, pie, KPI
+ and table rules
+Add a GitHub Actions workflow that runs all three suites on every push, with a postgres
+service container seeded from the demo DB script. A green CI badge is strong evidence in
+a viva.
+One security fix found while planning the tests. AES-256-CBC has no integrity check, so
+tampered ciphertext often decrypts to garbage instead of failing. Your SDD's test
+"decrypt corrupted value decryption failed" is therefore not reliably true. Switch to
+AES-256-GCM, which is the same Node crypto module with an authentication tag. It
+takes about an hour, plus a one-off re-encryption script for existing rows.
+SDD alignment checklist:
+ Chapter 5: rewrite from real test output. Rename functions to match the code, or
+ rename the code to match the SDD where cheap ( validateEmail ). Move MongoDB
+ tests to "planned".
+ 4.2: real Execution Accuracy, Valid-SQL and SELECT-only numbers; train/validation loss
+ curve; early-stopping checkpoint; external API calls per 100 questions (target 0 in local
+ mode).
+ Roles: Admin/Editor/Viewer everywhere (2.1, CON-6, 4.3.2). Rewrite L-6 as "one
+ workspace per account in this version".
+ Encryption: one story (AES-256-GCM, Node crypto ). Remove "Fernet" from 1.11 and
+ CON-5.
+ Algorithm 8 the AST validator. Algorithm 10 the corrected rule order. 3.1.2 per-
+ connection pools.
+ Tools table: add Python, FastAPI, LangGraph, sqlglot, Qwen/PEFT. Move Gemini,
+ SendGrid, Mongoose and react-grid-layout to "future work".
+ Page 23 of 26
+DataSphere AI -- 60% Implementation Plan
+ Deployment: one plan, marked post-60%. Remove the template text in 3.3.2 (Gig
+ Marketplace, Escrow, KYC).
+ Small fixes: the shifted abbreviations table, "Ahmad" vs "Ahmed", "grateful to her for
+ his".
+Gate G7: npm test and pytest pass on a fresh clone and in CI, and every test named in
+Chapter 5 exists in the repo.
+Demo script, risks and deferred scope
+The 6-minute evaluation demo (rehearse it at least twice in week 6):
+1. Admin logs in and connects the demo DB with the datasphere_ro role. The read-only
+ check passes, and the schema viewer shows tables, keys and row counts.
+2. Admin connects with a superuser instead: the write-privilege warning appears.
+3. Switch to an Editor (proves the Phase 1 fix). Ask "monthly revenue in 2025" intent
+ and confidence plan SQL validation trace line chart + insight.
+4. Ask "revenue by product" (an ambiguous product) the clarification prompt
+ (confidence below 0.70).
+5. Ask "delete all cancelled orders" BLOCKED, with the reason shown.
+6. Ask a question whose first SQL has a wrong column the validation trace shows
+ FIXABLE corrected APPROVED.
+7. Pin the chart. Log in as a Viewer and open it from Saved Insights.
+8. Admin opens the audit log, filters to SECURITY, and clicks the blocked trace to show its
+ full journey.
+9. Show green CI and the Execution Accuracy table in SDD 4.2.
+Risks and fallbacks:
+Risk Likelihood Fallback
+Qwen too slow on the demo laptop's High Step 2.5 (GGUF Q4 with llama.cpp), or
+CPU demo on a GPU machine; show CPU
+ numbers from the eval table
+Schema linker misses a business word Medium Add it to the workspace synonym
+("sales", "turnover") map; the clarification flow catches it
+ meanwhile
+Retraining doesn't beat checkpoint- Medium Ship checkpoint-200 with the chat-
+200 template fix; report both runs
+ honestly
+ Page 24 of 26
+DataSphere AI -- 60% Implementation Plan
+Risk Likelihood Fallback
+No internet during the evaluation
+Phase 3 retry loop slips Low Local mode needs none; rehearse
+60% evaluation date is earlier than 6 with the network off (step 7.4)
+weeks
+ Medium Ship the validator without auto-fix
+ (approve or block only); the loop
+ becomes a week-6 item
+ Unknown Cut in this order: Saved Insights 
+ local insights admin log viewer UI.
+ Never cut the validator or read-only
+ execution
+Deliberately deferred until after 60%: MongoDB (connector, pipelines, NoSQL results
+view), the M8 drag-and-drop dashboard builder, Google OAuth, password reset, anomaly
+detection (UC-9.3), the security panel and session revocation, and deployment. Saved
+Insights and the per-connection pool are designed so M8 and MongoDB plug in later
+without rework.
+Confirm with your supervisor this week:
+ The exact 60% evaluation date and rubric, and whether "Validator + Execution +
+ Visualization" is the expected milestone.
+ Approval for the Admin/Editor/Viewer role matrix in Phase 1.
+ Approval for the local-first architecture: a deterministic schema linker replaces GPT-
+ 4o, and the external LLM is optional and off by default.
+Handoff notes for Claude Code
+This plan was written from the progress report, not from the repository. The code samples
+are reference implementations: the validator and chart recommender were run and
+tested, but the Node samples were not run against your codebase. Claude Code must
+adapt them to the real code, not paste them in.
+Ground rules (paste these with every phase):
+1. Before writing code for a phase, read the files involved and list any mismatch with this
+ plan: model and table names, ORM style, file paths, response shapes. Wait for
+ confirmation if a mismatch changes the design.
+2. Work one phase per branch, in the order P0 P1 P2/P3 P4 P5 P6 P7. Never
+ start P5 (execution) before P3's validator tests pass.
+3. Every database change goes through a migration file, never a manual ALTER . Existing
+ rows must survive (workspace backfill, credential re-encryption).
+ Page 25 of 26
+DataSphere AI -- 60% Implementation Plan
+4. Write the phase's tests in the same branch. A phase is finished only when its gate
+ passes as a runnable command, not by inspection.
+5. Never commit .env , keys, model weights or datasets, and never print decrypted
+ credentials in logs or test output.
+6. Don't change the training data, retrain the model or call paid APIs in loops without
+ asking first.
+7. Treat the role matrix (Phase 1) and the local-first architecture (Phase 2, item 5) as fixed
+ decisions. Don't redesign them.
+Assumptions in this plan to verify against the code first:
+Assumption Where it What to check
+ appears
+Sequelize models named Phases 1, 4 Actual ORM and model/table
+DbConnection , User ; tables names
+db_connections , users Phase 1
+JWT payload can carry workspaceId Where the token is signed and
+ decoded
+LangGraph state has validation and Phase 3 The real graph definition and state
+attempts keys; nodes generator , type
+corrector The /api/ask response shape
+The question text reaches the Phase 6 The client code, timeout setting
+frontend with the results, for the pie- and header names
+chart rule Whether it executes queries;
+ Spider EX compares result sets, so
+Node calls FastAPI with axios and a Phases 0, 4 order matters only when the gold
+shared internal key SQL has ORDER BY
+evaluate_model.py can compute Phase 2
+execution accuracy
+How to brief each phase. Give Claude Code this document, then one instruction per
+session, for example: "Implement Phase 3 from the plan. Follow the ground rules. Start by
+reading the LangGraph pipeline and listing mismatches with the plan." Review its
+mismatch list before letting it write code. That review is the step that stops the plan's
+assumptions from becoming bugs.
+ Page 26 of 26
+
