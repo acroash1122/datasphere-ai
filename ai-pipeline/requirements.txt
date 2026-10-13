@@ -1,7 +1,28 @@
+# DataSphere AI pipeline - CPU / default install (pinned from the working venv, Python 3.13).
+#
+# torch: install the CPU wheel first so pip does not pull the multi-GB CUDA build:
+#   pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cpu
+#   pip install -r requirements.txt
+# GPU machines: use requirements-gpu.txt instead (adds bitsandbytes for the 4-bit load).
+
+# ── Service ──────────────────────────────────────────────
 fastapi==0.115.0
 uvicorn==0.32.0
-langchain>=0.3.0
-langchain-openai>=0.2.0
-langgraph>=0.2.34
+pydantic==2.13.4
 python-dotenv==1.0.1
-pydantic>=2.9.0
+httpx==0.28.1            # FastAPI TestClient + optional LLM fallback HTTP call
+
+# ── Pipeline (schema linker, LangGraph, validator) ───────
+langgraph==1.1.10
+sqlglot==30.22.0         # validator was tested on this exact version (AST class names change between majors)
+rapidfuzz==3.14.5
+
+# ── Model (Qwen2.5-Coder + LoRA adapter) ─────────────────
+torch==2.11.0
+transformers==5.8.0
+peft==0.19.1
+accelerate==1.13.0
+safetensors==0.7.0
+
+# ── Tests ────────────────────────────────────────────────
+pytest==9.1.1

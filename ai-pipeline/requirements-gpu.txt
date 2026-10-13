@@ -1,0 +1,7 @@
+# DataSphere AI pipeline - NVIDIA GPU install.
+# Install the CUDA build of torch 2.11.0 for your CUDA version first, e.g.:
+#   pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cu126
+#   pip install -r requirements-gpu.txt
+# Without bitsandbytes the GPU path still works (float16 + merged adapter, more VRAM).
+-r requirements.txt
+bitsandbytes==0.49.2   # not installed on the CPU dev laptop; verify on the GPU box
