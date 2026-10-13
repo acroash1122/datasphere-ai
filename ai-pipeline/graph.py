@@ -131,11 +131,14 @@ async def node_generator(state: PipelineState) -> dict:
         return _error(state, 'SQL generation', e)
 
     attempt = len(state.get('attempts', [])) + 1
+    repairs = result.get('repairs') or []
     return {
         'pending':   {'sql': result['sql'], 'latency_ms': result['latency_ms'], 'source': 'local'},
         'sql_query': result['sql'],
+        'reasoning_trace': state.get('reasoning_trace', []) + [f"Auto-repair: {r}." for r in repairs],
         'stages': _stage(state, 'GENERATED', result['latency_ms'],
-                         {'attempt': attempt, 'sql': result['sql'], 'source': 'local'}),
+                         {'attempt': attempt, 'sql': result['sql'], 'source': 'local',
+                          'prompt_style': result.get('prompt_style'), 'repairs': repairs}),
     }
 
 
@@ -152,10 +155,12 @@ async def node_corrector(state: PipelineState) -> dict:
         'pending':   {'sql': result['sql'], 'latency_ms': result['latency_ms'], 'source': 'local'},
         'sql_query': result['sql'],
         'reasoning_trace': state.get('reasoning_trace', []) + [
-            f"Attempt {attempt}: re-prompting the model with the validator errors."],
+            f"Attempt {attempt}: re-prompting the model with the validator errors."] + [
+            f"Auto-repair: {r}." for r in result.get('repairs') or []],
         'stages': _stage(state, 'CORRECTED', result['latency_ms'], {
             'attempt': attempt, 'previous_sql': last['sql'], 'errors': last['errors'],
-            'sql': result['sql'], 'source': 'local'}),
+            'sql': result['sql'], 'source': 'local',
+            'prompt_style': result.get('prompt_style'), 'repairs': result.get('repairs') or []}),
     }
 
 

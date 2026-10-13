@@ -12,34 +12,34 @@ Status values: `Done` · `Done (code) — needs DB` (implemented + unit-tested, 
 | B3 | Intent agent (GPT-4o) with clarification < 0.70 | Already working | Done | Replaced by 2.4 |
 | B4 | LangGraph pipeline intent → planner → Qwen generator; trace in UI | Already working | Done | |
 | B5 | Helmet, rate limiting, internal service key | Already working | Done | |
-| 0.1 | Git: .gitignore, first commit, push | Repo pushed; no secrets/weights in history | In progress | Local repo + baseline commit `8d88920` done (66 files, 0 secrets). Push needs a remote from you. |
-| 0.2 | Split/pin requirements, .env.example, README | Fresh venv installs from README | Not started | |
-| 0.3 | CPU fallback, GET /health, 90 s timeout | /health reports device on a no-GPU laptop | Not started | Dev machine has no GPU (i5-1235U, 7.7 GB RAM) |
-| 0.4 | Seeded demo DB + datasphere_ro | Seed runs; datasphere_ro cannot INSERT | Not started | |
-| 1.1 | Workspaces migration, workspaceId in JWT, scoped queries | Editor sees Admin's connection | Not started | |
-| 1.2 | requirePermission() + role matrix | RBAC matrix tests pass | Not started | |
-| 1.3 | loadConnection on every :id route | Cross-workspace request → 404 | Not started | |
-| 1.4 | Config-object connections, SSL toggle, write-privilege warning | Password containing @ connects | Not started | |
-| 1.5 | Schema refresh (hash), edit (re-test), soft delete | Unchanged refresh → "No changes" | Not started | |
-| 2.1 | Chat template at inference, training system prompt | Demo questions return parseable SQL | Not started | |
-| 2.2 | test.jsonl (Spider dev) + pg_test.jsonl (50) | Both frozen, never trained on | Not started | |
-| 2.3 | Baseline eval checkpoint-200 vs 875 | Metrics table with real numbers | Not started | checkpoint-200 is not on disk — only 875 can be evaluated locally |
-| 2.4 | Local schema linker + FK join planner replace GPT-4o | Pipeline runs with network off, LLM_FALLBACK=off | Not started | |
+| 0.1 | Git: .gitignore, first commit, push | Repo pushed; no secrets/weights in history | Done (local) | Local repo, branch `feat/60-percent`; 0 secrets/weights committed. Push deferred (your decision). |
+| 0.2 | Split/pin requirements, .env.example, README | Fresh venv installs from README | Done (code) — needs fresh-clone check | Pinned `requirements.txt` + `requirements-gpu.txt`, `.env.example` for both services, ai-pipeline README. |
+| 0.3 | CPU fallback, GET /health, 90 s timeout | /health reports device on a no-GPU laptop | Done (code) — E2E pending | CPU branch (bf16 + merge_and_unload), background load, `/health` reports device; Node→FastAPI timeout 90 s. |
+| 0.4 | Seeded demo DB + datasphere_ro | Seed runs; datasphere_ro cannot INSERT | Done | `npm run seed:demo` → 13/13 checks; datasphere_ro INSERT denied. |
+| 1.1 | Workspaces migration, workspaceId in JWT, scoped queries | Editor sees Admin's connection | Done | Workspaces migration + backfill, workspace_id in JWT, scoped queries (Jest). |
+| 1.2 | requirePermission() + role matrix | RBAC matrix tests pass | Done | `requirePermission()` + matrix; rbac.test.js matrix passes. |
+| 1.3 | loadConnection on every :id route | Cross-workspace request → 404 | Done | `loadConnection` on every :connectionId route; ownership.test.js → 404. |
+| 1.4 | Config-object connections, SSL toggle, write-privilege warning | Password containing @ connects | Done | pg config objects (no URI), SSL toggle, write-privilege warning. `@`/`:` proven passed verbatim (test cluster is trust-auth). |
+| 1.5 | Schema refresh (hash), edit (re-test), soft delete | Unchanged refresh → "No changes" | Done | SHA-256 refresh ("No changes"), edit re-tests first, soft delete. Also fixed: read-only roles saw no PK/FK. |
+| 2.1 | Chat template at inference, training system prompt | Demo questions return parseable SQL | Done (code) — E2E pending | Chat template + exact training system prompt. |
+| 2.2 | test.jsonl (Spider dev) + pg_test.jsonl (50) | Both frozen, never trained on | Done | test.jsonl (1,034 Spider dev) + pg_test.jsonl (50, all golds run) frozen with sha256 manifest. ⚠ valid.jsonl == Spider dev (old eval loss was on the test set). |
+| 2.3 | Baseline eval checkpoint-200 vs 875 | Metrics table with real numbers | In progress | Evaluator ready (metric code verified 100% on gold-as-pred). Real CPU run pending. checkpoint-200 not on disk. |
+| 2.4 | Local schema linker + FK join planner replace GPT-4o | Pipeline runs with network off, LLM_FALLBACK=off | Done (code) — E2E pending | schema_linker.py + FK BFS join planner; zero external calls by default. |
 | 2.5 | Optional: GGUF Q4 + llama.cpp | CPU < 10 s/question | Not started | Optional |
 | 2.6 | Retrain with early stopping + PG targets | Best ckpt auto-picked; EX recorded | Not started | Needs GPU (Colab) + your approval (ground rule 6) |
-| 3.1 | validator.py + test_validator.py | 30-query destructive set all BLOCKED | Not started | |
-| 3.2 | Validator node + self-correction loop (max 3) | 80% of FIXABLE → APPROVED on pg_test | Not started | |
-| 4.1 | audit_events migration + immutability triggers | UPDATE on audit_events fails in a test | Not started | |
-| 4.2 | Trace ID flow Node → FastAPI, events per stage | One question → complete event chain | Not started | |
-| 5.1 | executeReadOnly, per-connection pools, error mapping | Bypassing DELETE fails with 25006 | Not started | |
-| 5.2 | POST /api/ask + rerun by trace ID | Raw SQL in request body is ignored | Not started | |
-| 5.3 | Results grid (50/page) + CSV export | 1,000-row result paginates and exports | Not started | |
-| 6.1 | recommendChart + Vitest | Line/bar/pie/KPI/table tests pass | Not started | |
-| 6.2 | ChartView (Recharts) + manual override | 3 demo questions render right charts | Not started | |
-| 6.3 | Local template insights | Every chart has an insight; zero API calls | Not started | |
-| 6.4 | saved_insights + Viewer page | Viewer opens a chart an Editor pinned | Not started | |
-| 6.5 | Admin audit-log viewer + CSV | Blocked demo trace visible end to end | Not started | |
-| 7.1 | AES-256-GCM + re-encryption script | Tampered ciphertext rejected | Not started | |
+| 3.1 | validator.py + test_validator.py | 30-query destructive set all BLOCKED | Done | 30/30 destructive set BLOCKED; 164 validator tests. |
+| 3.2 | Validator node + self-correction loop (max 3) | 80% of FIXABLE → APPROVED on pg_test | Done (code) — gate pending | Validator node + corrector loop (max 3); gate needs real-model run on pg_test. |
+| 4.1 | audit_events migration + immutability triggers | UPDATE on audit_events fails in a test | Done | UPDATE/DELETE/TRUNCATE on audit_events rejected (audit.test.js). |
+| 4.2 | Trace ID flow Node → FastAPI, events per stage | One question → complete event chain | Done | X-Trace-Id flow; ordered chain QUESTION→…→EXECUTED under one trace (mocked AI). |
+| 5.1 | executeReadOnly, per-connection pools, error mapping | Bypassing DELETE fails with 25006 | Done | Bypassing DELETE fails with 25006 even as superuser; 57014 timeout; 1,000-row cap. |
+| 5.2 | POST /api/ask + rerun by trace ID | Raw SQL in request body is ignored | Done | /api/ask + /api/queries/:traceId/rerun; client SQL ignored (tested). |
+| 5.3 | Results grid (50/page) + CSV export | 1,000-row result paginates and exports | Done (UI) — live check pending | 50/page grid + CSV export (Vitest). |
+| 6.1 | recommendChart + Vitest | Line/bar/pie/KPI/table tests pass | Done | recommendChart + Vitest (line/bar/pie/KPI/table). |
+| 6.2 | ChartView (Recharts) + manual override | 3 demo questions render right charts | Done (UI) — live check pending | ChartView (Recharts) + override picker. |
+| 6.3 | Local template insights | Every chart has an insight; zero API calls | Done | Template insights, zero API calls (Vitest). |
+| 6.4 | saved_insights + Viewer page | Viewer opens a chart an Editor pinned | Done (code) — live check pending | saved_insights API + Insights pages; insights.test.js. |
+| 6.5 | Admin audit-log viewer + CSV | Blocked demo trace visible end to end | Done (code) — live check pending | Audit API + viewer + CSV export. |
+| 7.1 | AES-256-GCM + re-encryption script | Tampered ciphertext rejected | Done | AES-256-GCM (v2 format), legacy CBC decrypt, tamper rejected, re-encryption script. |
 | 7.2 | GitHub Actions CI (Jest, pytest, Vitest) | Green on push | Not started | |
 | 7.3 | SDD alignment checklist | Every item ticked | Not started | |
 | 7.4 | Demo rehearsal ×2, network off | Script < 6 min | Not started | Must be done by you |
@@ -51,3 +51,4 @@ Status values: `Done` · `Done (code) — needs DB` (implemented + unit-tested, 
 
 ## Session log
 - **2026-10-13** — Read plan + SDD + code. Env: no GPU, PostgreSQL 18 local, Node 24, Python 3.13 venv. `backend/.env` system-DB password does not authenticate → DB-dependent gates pending. Git initialised, baseline committed. Wrote `docs/API_CONTRACT.md` (adaptations: UUID ids, Umzug migrations, `ai-pipeline/` path, self-registration creates a workspace).
+- **2026-10-13 (build)** — Build workflow (10 agents) done: 746 tests green (pytest 269+33, Jest 319, Vitest 125). Committed `04d081d`..`15d74cd` on `feat/60-percent`. Review→verify→fix + CI + Colab kit + live E2E workflow started.

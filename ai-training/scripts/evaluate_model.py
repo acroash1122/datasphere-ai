@@ -611,7 +611,8 @@ def model_name_for(args) -> str:
         return "gold-as-pred"
     if args.predictions_file and not args.checkpoint_given:
         return f"preds-{Path(args.predictions_file).stem}"
-    return Path(args.checkpoint).resolve().name
+    name = Path(args.checkpoint).resolve().name
+    return f"{name}-{args.prompt_style}" if args.prompt_style else name
 
 
 def run(args) -> dict:
@@ -631,6 +632,8 @@ def run(args) -> dict:
     checker = SelectOnlyChecker()
     generator = None
     if preds is None:
+        if args.prompt_style:                 # read by nl2sql_service.prompt_style()
+            os.environ["PROMPT_STYLE"] = args.prompt_style
         generator = Generator(Path(args.checkpoint), args.device, args.dtype, args.max_new_tokens)
 
     try:
@@ -660,6 +663,7 @@ def run(args) -> dict:
         "mode":                mode,
         "device":              generator.device if generator else None,
         "dtype":               args.dtype if generator else None,
+        "prompt_style":        (os.getenv("PROMPT_STYLE") or "notebook") if generator else None,
         "generator_backend":   generator.backend if generator else None,
         "predictions_file":    str(Path(args.predictions_file).resolve()) if args.predictions_file else None,
         "select_only_checker": checker.label,
@@ -686,6 +690,9 @@ def parse_args(argv=None):
     p.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
     p.add_argument("--dtype", choices=("bfloat16", "float32"), default="bfloat16", help="CPU dtype")
     p.add_argument("--max-new-tokens", type=int, default=256)
+    p.add_argument("--prompt-style", choices=("notebook", "chat"), default=None,
+                   help="generator prompt: NL2SQL.ipynb 'Rules' prompt or the training chat template "
+                        "(default: the service's PROMPT_STYLE, i.e. notebook)"),
     p.add_argument("--predictions-file", default=None, help="score precomputed predictions (no model)")
     p.add_argument("--gold-as-pred", action="store_true", help="dry run: gold SQL as predictions (expect 100%% EX)")
     p.add_argument("--timeout", type=float, default=EXEC_TIMEOUT_S, help="per-query execution timeout (s)")

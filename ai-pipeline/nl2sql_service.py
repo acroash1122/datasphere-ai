@@ -6,6 +6,7 @@ from typing import Optional, Union
 import torch
 
 from model_loader import load_model
+from sql_repair import repair_sql
 from utils.schema_formatter import format_schema_as_ddl
 
 
@@ -63,6 +64,100 @@ def build_messages(question: str, schema_json: Union[dict, str],
         {"role": "system", "content": TRAIN_SYSTEM_PROMPT},
         {"role": "user",   "content": user_content},
     ]
+
+
+# ── Notebook prompt format (NL2SQL.ipynb, cells 12/27/28/31) ──────────────────
+# The raw-text "Rules" prompt that produced correct SQL in the notebook demos:
+# instructions + rules, the question, a multi-line CREATE TABLE schema, then
+# "SQL:". No chat template. Selected with PROMPT_STYLE=notebook.
+
+PROMPT_STYLES = ("notebook", "chat")
+DEFAULT_PROMPT_STYLE = "notebook"
+
+NOTEBOOK_HEADER = (
+    "You are DataSphere Text-to-SQL model.\n"
+    "Generate only one PostgreSQL SELECT query.\n"
+    "Return only SQL. No explanation.\n"
+    "\n"
+    "Rules:\n"
+    "- Use only tables and columns from the schema.\n"
+    "- If the question contains \"by <column>\", use GROUP BY that column.\n"
+    "- If the question asks for \"total\", use SUM().\n"
+    "- If the question asks for \"average\", use AVG().\n"
+    "- If the question asks \"how many\", use COUNT().\n"
+    "- Use HAVING (not WHERE) to filter on aggregate results.\n"
+    "- Do not use INSERT, UPDATE, DELETE, DROP, ALTER, CREATE, or TRUNCATE.\n"
+)
+
+
+def prompt_style() -> str:
+    style = (os.getenv("PROMPT_STYLE") or DEFAULT_PROMPT_STYLE).strip().lower()
+    return style if style in PROMPT_STYLES else DEFAULT_PROMPT_STYLE
+
+
+_CREATE_RE = re.compile(r"^\s*CREATE TABLE\s+(\S+)\s*\((.*)\)\s*;?\s*$", re.IGNORECASE)
+
+
+def _split_columns(body: str) -> list:
+    """Split a column list on top-level commas (numeric(10, 2) stays whole)."""
+    cols, depth, buf = [], 0, []
+    for ch in body:
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        if ch == "," and depth == 0:
+            cols.append("".join(buf).strip())
+            buf = []
+        else:
+            buf.append(ch)
+    cols.append("".join(buf).strip())
+    return [c for c in cols if c]
+
+
+def ddl_multiline(schema_ddl: str) -> str:
+    """One-line-per-table DDL → the notebook's one-column-per-line layout."""
+    blocks = []
+    for line in schema_ddl.splitlines():
+        match = _CREATE_RE.match(line)
+        if not match:
+            if line.strip():
+                blocks.append(line.strip())
+            continue
+        cols = ",\n".join(f"  {c}" for c in _split_columns(match.group(2)))
+        blocks.append(f"CREATE TABLE {match.group(1)} (\n{cols}\n);")
+    return "\n\n".join(blocks)
+
+
+def build_notebook_prompt(question: str, schema_json: Union[dict, str],
+                          correction: Optional[dict] = None) -> str:
+    schema_ddl = schema_json if isinstance(schema_json, str) else format_schema_as_ddl(schema_json or {})
+    prompt = (
+        "\n" + NOTEBOOK_HEADER +
+        f"\nQuestion: {question.strip()}\n"
+        f"\nSchema:\n{ddl_multiline(schema_ddl)}\n"
+    )
+    if correction and correction.get("previous_sql"):
+        errors = correction.get("errors") or []
+        if isinstance(errors, str):
+            errors = [errors]
+        error_text = "; ".join(str(e) for e in errors) or "unknown error"
+        prompt += (
+            f"\nPrevious SQL: {correction['previous_sql']}\n"
+            f"It failed validation: {error_text}\n"
+            "Write a corrected query.\n"
+        )
+    return prompt + "\nSQL:\n"
+
+
+# Without a chat template the model can keep writing after the query
+# ("Question: ..." for an imagined next example); cut there.
+_CONTINUATION_RE = re.compile(r"\n\s*(?:Question|Schema|Rules|Explanation|Note)\s*:", re.IGNORECASE)
+
+
+def _cut_continuation(raw: str) -> str:
+    match = _CONTINUATION_RE.search(raw)
+    return raw[:match.start()].strip() if match else raw
 
 
 # ── Output cleaning ───────────────────────────────────────────────────────────
@@ -195,18 +290,25 @@ def clean_sql(raw: str) -> str:
 # ── SQL Generator ─────────────────────────────────────────────────────────────
 
 def generate_sql(question: str, schema_json: Union[dict, str],
-                 correction: Optional[dict] = None) -> dict:
+                 correction: Optional[dict] = None, style: Optional[str] = None) -> dict:
     """
-    Runs the fine-tuned model once (greedy) with the training chat template.
-    Returns {sql, latency_ms, raw}: `sql` is clean_sql(raw), `raw` the decoded
-    new tokens only.
+    Runs the fine-tuned model once (greedy).
+      style 'notebook'  raw "Rules" prompt from NL2SQL.ipynb (default)
+      style 'chat'      training chat template (system + user messages)
+    Returns {sql, latency_ms, raw, prompt_style, repairs}: `sql` is clean_sql(raw)
+    plus the notebook's WHERE→HAVING repair, `raw` the decoded new tokens only.
     """
     tokenizer, model = load_model()
+    style = style if style in PROMPT_STYLES else prompt_style()
 
-    messages = build_messages(question, schema_json, correction)
-    prompt = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
-    # The template already contains every special token the model saw in training
-    inputs = tokenizer(prompt, return_tensors="pt", add_special_tokens=False).to(model.device)
+    if style == "chat":
+        messages = build_messages(question, schema_json, correction)
+        prompt = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        # The template already contains every special token the model saw in training
+        inputs = tokenizer(prompt, return_tensors="pt", add_special_tokens=False).to(model.device)
+    else:
+        prompt = build_notebook_prompt(question, schema_json, correction)
+        inputs = tokenizer(prompt, return_tensors="pt").to(model.device)
 
     pad_id = tokenizer.pad_token_id if tokenizer.pad_token_id is not None else tokenizer.eos_token_id
     started = time.perf_counter()
@@ -222,4 +324,9 @@ def generate_sql(question: str, schema_json: Union[dict, str],
     new_tokens = outputs[0][inputs["input_ids"].shape[-1]:]
     raw = tokenizer.decode(new_tokens, skip_special_tokens=True).strip()
 
-    return {"sql": clean_sql(raw), "latency_ms": latency_ms, "raw": raw}
+    sql = clean_sql(_cut_continuation(raw) if style == "notebook" else raw)
+    repairs = []
+    if len(_split_statements(sql)) == 1:        # never touch stacked text meant for the validator
+        sql, repairs = repair_sql(sql)
+    return {"sql": sql, "latency_ms": latency_ms, "raw": raw,
+            "prompt_style": style, "repairs": repairs}

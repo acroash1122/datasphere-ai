@@ -85,6 +85,10 @@ class FakeModel:
 
 @pytest.fixture
 def fake_llm(monkeypatch):
+    # The tests in this file cover the chat-template path; the notebook prompt
+    # style (the default) is covered in test_notebook_prompt.py.
+    monkeypatch.setenv("PROMPT_STYLE", "chat")
+
     def _install(completion="SELECT city FROM customers"):
         tok, mdl = FakeTokenizer(completion), FakeModel()
         monkeypatch.setattr(nl2sql_service, "load_model", lambda: (tok, mdl))
@@ -157,7 +161,8 @@ def test_generate_uses_chat_template_and_decodes_only_new_tokens(fake_llm, monke
     assert tok.decoded == [NEW_IDS]                       # prompt tokens are not decoded
     assert mdl.generate_kwargs["do_sample"] is False
     assert mdl.generate_kwargs["max_new_tokens"] == 256
-    assert set(result) == {"sql", "latency_ms", "raw"}
+    assert set(result) == {"sql", "latency_ms", "raw", "prompt_style", "repairs"}
+    assert result["prompt_style"] == "chat" and result["repairs"] == []
     assert result["sql"] == "SELECT city FROM customers"
     assert result["raw"] == "SELECT city FROM customers;"
     assert isinstance(result["latency_ms"], int)
