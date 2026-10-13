@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import { useAuth, homePathFor } from '../context/AuthContext';
 import { loginUser } from '../services/authService';
-
-const ROLE_HOME = { ROLE_ADMIN: '/connections', ROLE_EDITOR: '/chat', ROLE_VIEWER: '/dashboard' };
+import { errorMessage } from '../services/api';
 
 export default function LoginPage() {
   const [form, setForm] = useState({ email: '', password: '' });
@@ -21,9 +20,9 @@ export default function LoginPage() {
     try {
       const { data } = await loginUser(form);
       login(data.user, data.token);
-      navigate(ROLE_HOME[data.user.role] || '/dashboard');
+      navigate(homePathFor(data.user.role), { replace: true });
     } catch (err) {
-      setError(err.response?.data?.error || 'Login failed. Please try again.');
+      setError(errorMessage(err, 'Login failed. Please try again.'));
     } finally {
       setLoading(false);
     }

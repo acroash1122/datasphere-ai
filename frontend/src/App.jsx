@@ -1,86 +1,77 @@
+import { lazy, Suspense } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
-import { useAuth, ROLES }           from './context/AuthContext';
-import Sidebar          from './components/shared/Sidebar';
-import ProtectedRoute   from './components/auth/ProtectedRoute';
-import LoginPage        from './pages/LoginPage';
-import RegisterPage     from './pages/RegisterPage';
-import ConnectionPage   from './pages/ConnectionPage';
-import SchemaPage       from './pages/SchemaPage';
-import ChatPage         from './pages/ChatPage';
-import UsersPage        from './pages/UsersPage';
+import { useAuth, homePathFor, PERMISSIONS } from './context/AuthContext';
+import Sidebar           from './components/shared/Sidebar';
+import ProtectedRoute    from './components/auth/ProtectedRoute';
+import LoadingSpinner    from './components/shared/LoadingSpinner';
+import LoginPage         from './pages/LoginPage';
+import RegisterPage      from './pages/RegisterPage';
+
+// Signed-in pages are split into their own chunks (Recharts alone is ~400 kB,
+// and only the chat + insight pages need it).
+const ConnectionPage    = lazy(() => import('./pages/ConnectionPage'));
+const SchemaPage        = lazy(() => import('./pages/SchemaPage'));
+const ChatPage          = lazy(() => import('./pages/ChatPage'));
+const InsightsPage      = lazy(() => import('./pages/InsightsPage'));
+const InsightDetailPage = lazy(() => import('./pages/InsightDetailPage'));
+const UsersPage         = lazy(() => import('./pages/UsersPage'));
+const AuditPage         = lazy(() => import('./pages/AuditPage'));
 
 // ── Layout wrapper ────────────────────────────────────────────────────────────
 function AppLayout({ children }) {
   return (
     <div className="flex min-h-screen">
       <Sidebar />
-      <main className="flex-1 ml-64 p-8">{children}</main>
-    </div>
-  );
-}
-
-// ── Viewer landing ────────────────────────────────────────────────────────────
-function ViewerDashboard() {
-  return (
-    <div className="flex flex-col items-center justify-center h-[60vh] text-center">
-      <div className="text-6xl mb-6">📊</div>
-      <h2 className="text-2xl font-bold text-dark-100 mb-3">Dashboards Coming Soon</h2>
-      <p className="text-dark-400 max-w-md">
-        Your dashboards and AI-generated reports will appear here in Phase 2.
-        Contact your Administrator to request Editor access for AI querying.
-      </p>
+      <main className="flex-1 ml-64 p-8 min-w-0">
+        <Suspense fallback={<div className="flex items-center justify-center h-96"><LoadingSpinner size="lg" /></div>}>
+          {children}
+        </Suspense>
+      </main>
     </div>
   );
 }
 
 // ── Post-login redirect ───────────────────────────────────────────────────────
+// admin → /connections, editor → /chat, viewer → /insights
 function HomeRedirect() {
-  const { isAuthenticated, isAdmin, isEditor } = useAuth();
-  if (!isAuthenticated) return <Navigate to="/login"      replace />;
-  if (isAdmin())        return <Navigate to="/connections" replace />;
-  if (isEditor())       return <Navigate to="/chat"        replace />;
-  return                       <Navigate to="/dashboard"  replace />;
+  const { isAuthenticated, user } = useAuth();
+  if (!isAuthenticated) return <Navigate to="/login" replace />;
+  return <Navigate to={homePathFor(user?.role)} replace />;
 }
+
+// Protected page inside the app shell, gated by one permission (API_CONTRACT §1)
+const guarded = (permission, page) => (
+  <ProtectedRoute requiredPermission={permission}>
+    <AppLayout>{page}</AppLayout>
+  </ProtectedRoute>
+);
 
 // ── App ───────────────────────────────────────────────────────────────────────
 export default function App() {
   return (
     <Routes>
       {/* ── Public ────────────────────────────────────────────────────────── */}
-      <Route path="/"         element={<Navigate to="/login" replace />} />
+      <Route path="/"         element={<HomeRedirect />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/login"    element={<LoginPage />} />
 
-      {/* ── ROLE_ADMIN only ────────────────────────────────────────────────── */}
-      <Route path="/connections" element={
-        <ProtectedRoute requiredRole={ROLES.ADMIN}>
-          <AppLayout><ConnectionPage /></AppLayout>
-        </ProtectedRoute>
-      } />
-      <Route path="/users" element={
-        <ProtectedRoute requiredRole={ROLES.ADMIN}>
-          <AppLayout><UsersPage /></AppLayout>
-        </ProtectedRoute>
-      } />
+      {/* ── Connections + schema (every role can view) ─────────────────────── */}
+      <Route path="/connections" element={guarded(PERMISSIONS.CONNECTIONS_VIEW, <ConnectionPage />)} />
+      <Route path="/schema/:id"  element={guarded(PERMISSIONS.CONNECTIONS_VIEW, <SchemaPage />)} />
 
-      {/* ── ROLE_EDITOR+ ──────────────────────────────────────────────────── */}
-      <Route path="/schema/:id" element={
-        <ProtectedRoute requiredRole={ROLES.EDITOR}>
-          <AppLayout><SchemaPage /></AppLayout>
-        </ProtectedRoute>
-      } />
-      <Route path="/chat" element={
-        <ProtectedRoute requiredRole={ROLES.EDITOR}>
-          <AppLayout><ChatPage /></AppLayout>
-        </ProtectedRoute>
-      } />
+      {/* ── AI chat (Admin + Editor) ──────────────────────────────────────── */}
+      <Route path="/chat" element={guarded(PERMISSIONS.QUERY_ASK, <ChatPage />)} />
 
-      {/* ── ROLE_VIEWER+ (all authenticated) ─────────────────────────────── */}
-      <Route path="/dashboard" element={
-        <ProtectedRoute requiredRole={ROLES.VIEWER}>
-          <AppLayout><ViewerDashboard /></AppLayout>
-        </ProtectedRoute>
-      } />
+      {/* ── Saved Insights (every role) ───────────────────────────────────── */}
+      <Route path="/insights"     element={guarded(PERMISSIONS.INSIGHTS_VIEW, <InsightsPage />)} />
+      <Route path="/insights/:id" element={guarded(PERMISSIONS.INSIGHTS_VIEW, <InsightDetailPage />)} />
+
+      {/* ── Admin only ────────────────────────────────────────────────────── */}
+      <Route path="/users" element={guarded(PERMISSIONS.USERS_MANAGE, <UsersPage />)} />
+      <Route path="/audit" element={guarded(PERMISSIONS.AUDIT_VIEW,   <AuditPage />)} />
+
+      {/* ── Legacy: the old "Dashboards coming soon" page ─────────────────── */}
+      <Route path="/dashboard" element={<Navigate to="/insights" replace />} />
 
       {/* ── Catch-all ─────────────────────────────────────────────────────── */}
       <Route path="*" element={<HomeRedirect />} />

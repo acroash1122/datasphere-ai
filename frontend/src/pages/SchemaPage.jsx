@@ -1,31 +1,90 @@
-import { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { getSchema } from '../services/connectionService';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useAuth, PERMISSIONS } from '../context/AuthContext';
+import { getSchema, getConnections, refreshSchema } from '../services/connectionService';
+import { errorMessage } from '../services/api';
 import LoadingSpinner from '../components/shared/LoadingSpinner';
+import Toast, { useToast } from '../components/shared/Toast';
+import { formatDateTime, timeAgo } from '../components/shared/format';
+
+// ═══════════════════════════════════════════════════════════
+// Schema viewer — every role (Viewers included)
+// ═══════════════════════════════════════════════════════════
+// Tables with PK/FK badges, references, approximate row counts
+// (pg reltuples, when the extractor has them), last synced and
+// a refresh button for schema:refresh.
+
+const formatCount = n => Number(n).toLocaleString('en-US');
 
 export default function SchemaPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const [schema, setSchema] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [expanded, setExpanded] = useState({});
+  const { can } = useAuth();
+  const canRefresh = can(PERMISSIONS.SCHEMA_REFRESH);
+  const canAsk     = can(PERMISSIONS.QUERY_ASK);
 
-  useEffect(() => {
-    const load = async () => {
-      try {
-        const { data } = await getSchema(id);
-        setSchema(data.schema);
-      } catch (err) {
-        setError(err.response?.data?.error || 'Failed to load schema. Please try again.');
-      } finally {
-        setLoading(false);
-      }
-    };
-    load();
+  const [schema, setSchema]         = useState(null);
+  const [lastSynced, setLastSynced] = useState(null);
+  const [connection, setConnection] = useState(null);
+  const [loading, setLoading]       = useState(true);
+  const [error, setError]           = useState('');
+  const [expanded, setExpanded]     = useState({});
+  const [filter, setFilter]         = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const [toast, showToast, closeToast] = useToast();
+
+  const loadSchema = useCallback(async () => {
+    const { data } = await getSchema(id);
+    setSchema(data.schema);
+    setLastSynced(data.last_synced_at || null);
   }, [id]);
 
+  useEffect(() => {
+    let active = true;
+    setLoading(true); setError('');
+    Promise.allSettled([loadSchema(), getConnections()])
+      .then(([schemaRes, connRes]) => {
+        if (!active) return;
+        if (schemaRes.status === 'rejected') {
+          setError(errorMessage(schemaRes.reason, 'Failed to load schema. Please try again.'));
+        }
+        if (connRes.status === 'fulfilled') {
+          setConnection((connRes.value.data.connections || []).find(c => c.id === id) || null);
+        }
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [id, loadSchema]);
+
+  const tables = useMemo(() => {
+    const all = schema?.tables || [];
+    const q = filter.trim().toLowerCase();
+    if (!q) return all;
+    return all.filter(t => t.name.toLowerCase().includes(q)
+      || (t.columns || []).some(c => c.name.toLowerCase().includes(q)));
+  }, [schema, filter]);
+
   const toggle = (name) => setExpanded(p => ({ ...p, [name]: !p[name] }));
+  const allOpen = tables.length > 0 && tables.every(t => expanded[t.name]);
+  const toggleAll = () => setExpanded(allOpen ? {} : Object.fromEntries(tables.map(t => [t.name, true])));
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      const { data } = await refreshSchema(id);
+      if (data.changed) {
+        await loadSchema();
+        showToast('Schema updated');
+      } else {
+        setLastSynced(data.last_synced_at || lastSynced);
+        showToast(data.message || 'No changes', 'info');
+      }
+    } catch (err) {
+      showToast(errorMessage(err, 'Schema refresh failed.'), 'error');
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   if (loading) return <div className="flex justify-center h-96"><LoadingSpinner size="lg" text="Loading schema..." /></div>;
   if (error) return (
@@ -36,56 +95,109 @@ export default function SchemaPage() {
   );
   if (!schema) return <div className="card text-center py-16"><p className="text-dark-400">Schema not found.</p></div>;
 
+  const tableCount = schema.tables?.length || 0;
+
   return (
     <div className="space-y-6 animate-fade-in">
-      <div className="flex items-center justify-between">
+      {/* Header */}
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-dark-100">Database Schema</h1>
-          <p className="text-dark-400 text-sm mt-1">{schema.tables?.length || 0} tables extracted</p>
+          <h1 className="text-2xl font-bold text-dark-100">
+            {connection ? connection.connection_name : 'Database Schema'}
+          </h1>
+          <p className="text-dark-400 text-sm mt-1">
+            {connection && <span className="font-mono">{connection.database_name} · </span>}
+            {tableCount} table{tableCount === 1 ? '' : 's'}
+            <span className="text-dark-600"> · </span>
+            <span title={formatDateTime(lastSynced)} data-testid="last-synced">last synced {timeAgo(lastSynced)}</span>
+          </p>
         </div>
         <div className="flex gap-3">
-          <button onClick={() => navigate('/connections')} className="btn-secondary">← Back</button>
-          <button onClick={() => navigate(`/chat?connection=${id}`)} className="btn-primary">💬 Query with AI</button>
+          <Link to="/connections" className="btn-secondary">← Back</Link>
+          {canRefresh && (
+            <button onClick={handleRefresh} disabled={refreshing} className="btn-secondary disabled:opacity-50">
+              {refreshing ? 'Refreshing...' : '↻ Refresh schema'}
+            </button>
+          )}
+          {canAsk && (
+            <Link to={`/chat?connection=${id}`} className="btn-primary">💬 Query with AI</Link>
+          )}
         </div>
       </div>
+
+      {/* Toolbar */}
+      {tableCount > 0 && (
+        <div className="flex items-center gap-3">
+          <input type="search" value={filter} onChange={e => setFilter(e.target.value)}
+            placeholder="Filter tables or columns…" aria-label="Filter tables or columns"
+            className="flex-1 max-w-sm bg-dark-800 border border-dark-600 rounded-xl px-4 py-2 text-sm
+                       text-dark-200 placeholder-dark-500 focus:border-primary-500 transition-all" />
+          <button type="button" onClick={toggleAll} className="text-xs text-dark-400 hover:text-dark-200">
+            {allOpen ? 'Collapse all' : 'Expand all'}
+          </button>
+        </div>
+      )}
+
+      {/* Tables */}
       <div className="space-y-3">
-        {schema.tables?.map(table => (
-          <div key={table.name} className="card !p-0 overflow-hidden">
-            <button onClick={() => toggle(table.name)} className="w-full flex items-center justify-between px-5 py-4 hover:bg-dark-700/30 transition-colors">
-              <div className="flex items-center gap-3">
-                <span className="text-primary-400">📋</span>
-                <span className="font-semibold text-dark-100">{table.name}</span>
-                <span className="text-xs bg-dark-700 text-dark-300 px-2 py-0.5 rounded-full">{table.columns?.length} cols</span>
-              </div>
-              <span className={`text-dark-400 transition-transform ${expanded[table.name] ? 'rotate-180' : ''}`}>▼</span>
-            </button>
-            {expanded[table.name] && (
-              <div className="border-t border-dark-700/50 animate-fade-in">
-                <table className="w-full text-sm">
-                  <thead><tr className="text-dark-400 text-xs uppercase">
-                    <th className="text-left px-5 py-3">Column</th>
-                    <th className="text-left px-5 py-3">Type</th>
-                    <th className="text-left px-5 py-3">Constraints</th>
-                    <th className="text-left px-5 py-3">References</th>
-                  </tr></thead>
-                  <tbody>{table.columns?.map((col, i) => (
-                    <tr key={col.name} className={`border-t border-dark-700/30 hover:bg-dark-700/20 ${i % 2 === 0 ? 'bg-dark-800/30' : ''}`}>
-                      <td className="px-5 py-2.5 font-mono text-dark-200 text-xs">{col.name}</td>
-                      <td className="px-5 py-2.5 text-primary-400 font-mono text-xs">{col.type}</td>
-                      <td className="px-5 py-2.5"><div className="flex gap-1.5 flex-wrap">
-                        {col.is_primary_key && <span className="text-xs bg-amber-500/10 text-amber-400 border border-amber-500/20 px-2 py-0.5 rounded-full">PK</span>}
-                        {col.is_foreign_key && <span className="text-xs bg-blue-500/10 text-blue-400 border border-blue-500/20 px-2 py-0.5 rounded-full">FK</span>}
-                        {!col.nullable && <span className="text-xs bg-dark-600 text-dark-300 px-2 py-0.5 rounded-full">NOT NULL</span>}
-                      </div></td>
-                      <td className="px-5 py-2.5 text-xs text-dark-400 font-mono">{col.references_table ? `→ ${col.references_table}.${col.references_column}` : '—'}</td>
-                    </tr>
-                  ))}</tbody>
-                </table>
-              </div>
-            )}
+        {tables.length === 0 && (
+          <div className="card text-center py-10 text-sm text-dark-400">
+            {tableCount === 0 ? 'No tables were found in this database.' : 'No tables match the filter.'}
           </div>
-        ))}
+        )}
+        {tables.map(table => {
+          const pkCount = table.columns?.filter(c => c.is_primary_key).length || 0;
+          const fkCount = table.columns?.filter(c => c.is_foreign_key).length || 0;
+          return (
+            <div key={table.name} className="card !p-0 overflow-hidden" data-testid="schema-table">
+              <button onClick={() => toggle(table.name)} aria-expanded={!!expanded[table.name]}
+                className="w-full flex items-center justify-between px-5 py-4 hover:bg-dark-700/30 transition-colors">
+                <div className="flex items-center gap-3 flex-wrap">
+                  <span className="text-primary-400">📋</span>
+                  <span className="font-semibold text-dark-100 font-mono">{table.name}</span>
+                  <span className="text-xs bg-dark-700 text-dark-300 px-2 py-0.5 rounded-full">{table.columns?.length || 0} cols</span>
+                  {typeof table.row_count === 'number' && (
+                    <span className="text-xs bg-dark-700 text-dark-300 px-2 py-0.5 rounded-full" title="Approximate (pg statistics)">
+                      ~{formatCount(table.row_count)} rows
+                    </span>
+                  )}
+                  {pkCount > 0 && <span className="text-xs text-amber-400/80">{pkCount} PK</span>}
+                  {fkCount > 0 && <span className="text-xs text-blue-400/80">{fkCount} FK</span>}
+                </div>
+                <span className={`text-dark-400 transition-transform ${expanded[table.name] ? 'rotate-180' : ''}`}>▼</span>
+              </button>
+              {expanded[table.name] && (
+                <div className="border-t border-dark-700/50 animate-fade-in overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead><tr className="text-dark-400 text-xs uppercase">
+                      <th className="text-left px-5 py-3">Column</th>
+                      <th className="text-left px-5 py-3">Type</th>
+                      <th className="text-left px-5 py-3">Constraints</th>
+                      <th className="text-left px-5 py-3">References</th>
+                    </tr></thead>
+                    <tbody>{table.columns?.map((col, i) => (
+                      <tr key={col.name} className={`border-t border-dark-700/30 hover:bg-dark-700/20 ${i % 2 === 0 ? 'bg-dark-800/30' : ''}`}>
+                        <td className="px-5 py-2.5 font-mono text-dark-200 text-xs">{col.name}</td>
+                        <td className="px-5 py-2.5 text-primary-400 font-mono text-xs">{col.type}</td>
+                        <td className="px-5 py-2.5"><div className="flex gap-1.5 flex-wrap">
+                          {col.is_primary_key && <span className="text-xs bg-amber-500/10 text-amber-400 border border-amber-500/20 px-2 py-0.5 rounded-full">PK</span>}
+                          {col.is_foreign_key && <span className="text-xs bg-blue-500/10 text-blue-400 border border-blue-500/20 px-2 py-0.5 rounded-full">FK</span>}
+                          {col.nullable === false && <span className="text-xs bg-dark-600 text-dark-300 px-2 py-0.5 rounded-full">NOT NULL</span>}
+                        </div></td>
+                        <td className="px-5 py-2.5 text-xs text-dark-400 font-mono">
+                          {col.references_table ? `→ ${col.references_table}.${col.references_column}` : '—'}
+                        </td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
+
+      <Toast toast={toast} onClose={closeToast} />
     </div>
   );
 }

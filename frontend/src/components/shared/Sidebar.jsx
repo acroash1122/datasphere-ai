@@ -1,40 +1,48 @@
 import { NavLink, useNavigate } from 'react-router-dom';
-import { useAuth, ROLES }       from '../../context/AuthContext';
+import { useAuth, ROLES, PERMISSIONS } from '../../context/AuthContext';
 
-const ROLE_BADGE = {
+export const ROLE_BADGE = {
   [ROLES.ADMIN]:  { label: 'Administrator', cls: 'text-amber-400   bg-amber-500/10   border-amber-500/20'   },
   [ROLES.EDITOR]: { label: 'Editor',        cls: 'text-primary-400 bg-primary-500/10 border-primary-500/20' },
   [ROLES.VIEWER]: { label: 'Viewer',        cls: 'text-dark-300   bg-dark-700/50    border-dark-600'       },
 };
 
-// Nav items keyed by minimum role required to see them
+// Nav items keyed by the permission needed to see them (API_CONTRACT §1)
 const NAV = [
-  { to: '/connections', label: 'Connections',     icon: '🔗', minRole: ROLES.ADMIN  },
-  { to: '/users',       label: 'User Management', icon: '👥', minRole: ROLES.ADMIN  },
-  { to: '/chat',        label: 'AI Chat',          icon: '💬', minRole: ROLES.EDITOR },
-  { to: '/dashboard',   label: 'Dashboard',        icon: '📊', minRole: ROLES.VIEWER },
+  { to: '/connections', label: 'Connections',    icon: '🔗', permission: PERMISSIONS.CONNECTIONS_VIEW },
+  { to: '/chat',        label: 'AI Chat',        icon: '💬', permission: PERMISSIONS.QUERY_ASK        },
+  { to: '/insights',    label: 'Saved Insights', icon: '📌', permission: PERMISSIONS.INSIGHTS_VIEW    },
+  { to: '/users',       label: 'Users',          icon: '👥', permission: PERMISSIONS.USERS_MANAGE     },
+  { to: '/audit',       label: 'Audit Log',      icon: '🔒', permission: PERMISSIONS.AUDIT_VIEW       },
 ];
 
 export default function Sidebar() {
-  const { user, logout, hasMinRole } = useAuth();
+  const { user, logout, can, workspaceName } = useAuth();
   const navigate = useNavigate();
 
   const handleLogout = () => { logout(); navigate('/login'); };
 
-  const visible = NAV.filter(item => hasMinRole(item.minRole));
+  const visible = NAV.filter(item => can(item.permission));
   const badge   = ROLE_BADGE[user?.role] || ROLE_BADGE[ROLES.VIEWER];
 
   return (
     <aside className="fixed left-0 top-0 h-screen w-64 bg-dark-900/95 backdrop-blur-xl
-                      border-r border-dark-700/50 flex flex-col z-50">
-      {/* Logo */}
+                      border-r border-dark-700/50 flex flex-col z-40">
+      {/* Logo + workspace */}
       <div className="p-6 border-b border-dark-700/50">
         <h1 className="text-xl font-bold gradient-text tracking-tight">DataSphere AI</h1>
         <p className="text-xs text-dark-400 mt-1">Natural Language Analytics</p>
+        {workspaceName && (
+          <div className="mt-4 rounded-xl bg-dark-800/60 border border-dark-700/50 px-3 py-2">
+            <p className="text-[10px] uppercase tracking-wider text-dark-500">Workspace</p>
+            <p className="text-sm text-dark-200 font-medium truncate" title={workspaceName}
+               data-testid="workspace-name">{workspaceName}</p>
+          </div>
+        )}
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
+      <nav className="flex-1 p-4 space-y-1 overflow-y-auto" aria-label="Main">
         {visible.map(item => (
           <NavLink key={item.to} to={item.to}
             className={({ isActive }) =>
@@ -42,9 +50,9 @@ export default function Sidebar() {
                transition-all duration-200
                ${isActive
                  ? 'bg-primary-600/15 text-primary-400 border border-primary-500/20'
-                 : 'text-dark-400 hover:text-dark-200 hover:bg-dark-800'}`
+                 : 'text-dark-400 hover:text-dark-200 hover:bg-dark-800 border border-transparent'}`
             }>
-            <span className="text-lg">{item.icon}</span>
+            <span className="text-lg" aria-hidden="true">{item.icon}</span>
             <span>{item.label}</span>
           </NavLink>
         ))}
@@ -63,7 +71,8 @@ export default function Sidebar() {
           </div>
         </div>
 
-        <span className={`inline-flex text-xs px-2.5 py-0.5 rounded-full border ${badge.cls}`}>
+        <span className={`inline-flex text-xs px-2.5 py-0.5 rounded-full border ${badge.cls}`}
+              data-testid="role-badge">
           {badge.label}
         </span>
 

@@ -1,14 +1,14 @@
 import { useState, useEffect } from 'react';
 import { useAuth }              from '../context/AuthContext';
-import { getUsers, updateUserRole, updateUserStatus, deleteUser } from '../services/userService';
-import api from '../services/api';
+import { getUsers, createUser, updateUserRole, updateUserStatus, deleteUser } from '../services/userService';
+import { errorMessage } from '../services/api';
 import LoadingSpinner from '../components/shared/LoadingSpinner';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 const ROLE_OPTIONS = [
-  { value: 'ROLE_ADMIN',  label: 'Administrator', desc: 'Full system access'          },
-  { value: 'ROLE_EDITOR', label: 'Editor',        desc: 'Dashboards & AI analytics'   },
-  { value: 'ROLE_VIEWER', label: 'Viewer',        desc: 'Read-only dashboards'        },
+  { value: 'ROLE_ADMIN',  label: 'Administrator', desc: 'Full workspace access'        },
+  { value: 'ROLE_EDITOR', label: 'Editor',        desc: 'AI queries & Saved Insights'  },
+  { value: 'ROLE_VIEWER', label: 'Viewer',        desc: 'Schemas & Saved Insights'     },
 ];
 
 const ROLE_STYLE = {
@@ -36,11 +36,11 @@ function CreateUserForm({ onCreated }) {
     setError('');
     setBusy(true);
     try {
-      const { data } = await api.post('/users', form);
+      const { data } = await createUser(form);
       onCreated(data.user);
       setForm({ name: '', email: '', password: '', role: 'ROLE_VIEWER' });
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to create user.');
+      setError(errorMessage(err, 'Failed to create user.'));
     } finally {
       setBusy(false);
     }
@@ -109,13 +109,14 @@ function CreateUserForm({ onCreated }) {
 
 // ── Main Page ─────────────────────────────────────────────────────────────────
 export default function UsersPage() {
-  const { user: me }                  = useAuth();
+  const { user: me, workspaceName }   = useAuth();
   const [users,      setUsers]        = useState([]);
   const [loading,    setLoading]      = useState(true);
   const [error,      setError]        = useState('');
   const [showForm,   setShowForm]     = useState(false);
   const [saving,     setSaving]       = useState({});
   const [deleteConf, setDeleteConf]   = useState(null);  // userId pending delete confirm
+  const [actionError, setActionError] = useState('');    // e.g. 'cannot remove the last admin'
 
   useEffect(() => { loadUsers(); }, []);
 
@@ -125,7 +126,7 @@ export default function UsersPage() {
       const { data } = await getUsers();
       setUsers(data.users);
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to load users.');
+      setError(errorMessage(err, 'Failed to load users.'));
     } finally {
       setLoading(false);
     }
@@ -137,12 +138,13 @@ export default function UsersPage() {
   };
 
   const handleRoleChange = async (userId, newRole) => {
+    setActionError('');
     setSaving(s => ({ ...s, [userId]: true }));
     try {
       await updateUserRole(userId, newRole);
       setUsers(prev => prev.map(u => u.id === userId ? { ...u, role: newRole } : u));
     } catch (err) {
-      alert(err.response?.data?.error || 'Failed to update role.');
+      setActionError(errorMessage(err, 'Failed to update role.'));
     } finally {
       setSaving(s => ({ ...s, [userId]: false }));
     }
@@ -150,23 +152,25 @@ export default function UsersPage() {
 
   const handleStatusToggle = async (userId, current) => {
     const next = current === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
+    setActionError('');
     setSaving(s => ({ ...s, [userId + '_s']: true }));
     try {
       await updateUserStatus(userId, next);
       setUsers(prev => prev.map(u => u.id === userId ? { ...u, status: next } : u));
     } catch (err) {
-      alert(err.response?.data?.error || 'Failed to update status.');
+      setActionError(errorMessage(err, 'Failed to update status.'));
     } finally {
       setSaving(s => ({ ...s, [userId + '_s']: false }));
     }
   };
 
   const handleDelete = async (userId) => {
+    setActionError('');
     try {
       await deleteUser(userId);
       setUsers(prev => prev.filter(u => u.id !== userId));
     } catch (err) {
-      alert(err.response?.data?.error || 'Failed to delete user.');
+      setActionError(errorMessage(err, 'Failed to delete user.'));
     } finally {
       setDeleteConf(null);
     }
@@ -186,7 +190,7 @@ export default function UsersPage() {
         <div>
           <h1 className="text-2xl font-bold text-dark-100">User Management</h1>
           <p className="text-dark-400 text-sm mt-1">
-            {users.length} workspace member{users.length !== 1 ? 's' : ''} · RBAC enforced
+            {users.length} member{users.length !== 1 ? 's' : ''}{workspaceName ? ` in ${workspaceName}` : ''} · RBAC enforced
           </p>
         </div>
         <button onClick={() => setShowForm(v => !v)} className="btn-primary">
@@ -200,6 +204,15 @@ export default function UsersPage() {
         </div>
       )}
 
+      {actionError && (
+        <div className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3
+                        flex items-start justify-between gap-3" role="alert" data-testid="action-error">
+          <span>{actionError}</span>
+          <button type="button" onClick={() => setActionError('')} aria-label="Dismiss"
+            className="text-red-400/70 hover:text-red-300 leading-none">×</button>
+        </div>
+      )}
+
       {/* Enterprise RBAC Flow explanation */}
       <div className="grid grid-cols-3 gap-3">
         {ROLE_OPTIONS.map(r => (
@@ -209,9 +222,9 @@ export default function UsersPage() {
             </span>
             <p className="text-xs text-dark-400">{r.desc}</p>
             <p className="text-xs text-dark-600">
-              {r.value === 'ROLE_ADMIN'  && 'Manage users, connections, full system'}
-              {r.value === 'ROLE_EDITOR' && 'AI queries, dashboards, reports'}
-              {r.value === 'ROLE_VIEWER' && 'Read-only dashboards & KPI monitoring'}
+              {r.value === 'ROLE_ADMIN'  && 'Users, connections, audit log, AI queries'}
+              {r.value === 'ROLE_EDITOR' && 'Ask AI, refresh schemas, pin charts'}
+              {r.value === 'ROLE_VIEWER' && 'Browse schemas, open Saved Insights'}
             </p>
           </div>
         ))}

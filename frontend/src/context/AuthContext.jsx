@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { can as roleCan, PERMISSIONS } from '../lib/permissions';
 
 const AuthContext = createContext(null);
 
@@ -9,52 +10,68 @@ export const ROLES = {
   VIEWER: 'ROLE_VIEWER',
 };
 
-// Hierarchy for hasMinRole checks
+export { PERMISSIONS };
+
+// Hierarchy for hasMinRole checks (kept for requiredRole compatibility)
 const ROLE_LEVEL = {
   ROLE_ADMIN:  3,
   ROLE_EDITOR: 2,
   ROLE_VIEWER: 1,
 };
 
-export function AuthProvider({ children }) {
-  const [user,  setUser]  = useState(null);
-  const [token, setToken] = useState(localStorage.getItem('ds_token'));
+// Post-login landing page per role
+const ROLE_HOME = {
+  ROLE_ADMIN:  '/connections',
+  ROLE_EDITOR: '/chat',
+  ROLE_VIEWER: '/insights',
+};
+export const homePathFor = (role) => ROLE_HOME[role] || '/insights';
 
+// True when the JWT's exp claim is in the past (60 min tokens). A token we
+// cannot decode is left for the server to judge.
+function isTokenExpired(token) {
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return typeof payload.exp === 'number' && payload.exp * 1000 <= Date.now();
+  } catch {
+    return false;
+  }
+}
+
+function readStoredSession() {
+  const token = localStorage.getItem('ds_token');
+  const saved = localStorage.getItem('ds_user');
+  if (!token || !saved || isTokenExpired(token)) return { token: null, user: null };
+  try {
+    return { token, user: JSON.parse(saved) };
+  } catch {
+    return { token: null, user: null };
+  }
+}
+
+export function AuthProvider({ children }) {
+  // Read synchronously so protected routes don't bounce to /login on refresh
+  const [session, setSession] = useState(readStoredSession);
+  const { user, token } = session;
+
+  // Clear leftovers of an expired / corrupt session
   useEffect(() => {
     if (!token) {
-      setUser(null);
-      return;
-    }
-
-    const saved = localStorage.getItem('ds_user');
-    if (!saved) {
-      setToken(null);
-      localStorage.removeItem('ds_token');
-      return;
-    }
-
-    try {
-      setUser(JSON.parse(saved));
-    } catch {
-      setUser(null);
-      setToken(null);
       localStorage.removeItem('ds_token');
       localStorage.removeItem('ds_user');
     }
   }, [token]);
 
   const login = (userData, jwtToken) => {
-    setUser(userData);
-    setToken(jwtToken);
     localStorage.setItem('ds_token', jwtToken);
     localStorage.setItem('ds_user',  JSON.stringify(userData));
+    setSession({ user: userData, token: jwtToken });
   };
 
   const logout = () => {
-    setUser(null);
-    setToken(null);
     localStorage.removeItem('ds_token');
     localStorage.removeItem('ds_user');
+    setSession({ user: null, token: null });
   };
 
   // True if the logged-in user meets or exceeds the required role level
@@ -64,6 +81,10 @@ export function AuthProvider({ children }) {
     return userLevel >= requiredLevel;
   };
 
+  // Permission check against the contract's role matrix (lib/permissions.js).
+  // UI only — the backend enforces the same matrix with requirePermission().
+  const can = useCallback((permission) => roleCan(user?.role, permission), [user?.role]);
+
   const isAdmin  = () => user?.role === ROLES.ADMIN;
   const isEditor = () => hasMinRole(ROLES.EDITOR);   // ADMIN also passes EDITOR checks
   const isViewer = () => !!user;                     // any authenticated user is at least VIEWER
@@ -72,7 +93,8 @@ export function AuthProvider({ children }) {
     <AuthContext.Provider value={{
       user, token, login, logout,
       isAuthenticated: !!token && !!user,
-      hasMinRole, isAdmin, isEditor, isViewer,
+      workspaceName: user?.workspace_name || '',
+      hasMinRole, can, isAdmin, isEditor, isViewer,
       ROLES,
     }}>
       {children}

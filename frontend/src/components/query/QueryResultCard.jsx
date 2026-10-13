@@ -1,0 +1,119 @@
+import { useState } from 'react';
+import ChartView from '../charts/ChartView';
+import ValidationPanel from './ValidationPanel';
+
+// ═══════════════════════════════════════════════════════════
+// QueryResultCard — renders one POST /api/ask response
+// ═══════════════════════════════════════════════════════════
+// Status-specific rendering (API_CONTRACT §3):
+//   EXECUTED                    → SQL + validation panel + chart/data
+//   CLARIFY                     → amber clarification prompt
+//   BLOCKED                     → red "Blocked for safety" + reason
+//   FAILED / EXEC_FAILED / ERROR → message (+ "Refresh schema" when suggest_refresh)
+//
+// Props:
+//   response          the /api/ask JSON
+//   onPin(chartConfig, response)  optional; shows "Pin to insights" (Admin/Editor)
+//   onRefreshSchema(response)     optional; shows "Refresh schema" when suggested
+//   readOnly          hides chart override + pin (e.g. Viewer pages)
+
+function SqlBlock({ sql, approved }) {
+  if (!sql) return null;
+  return (
+    <div className="bg-dark-950 rounded-xl p-4 border border-dark-700/50">
+      <p className="text-xs text-primary-400 font-mono mb-2 flex items-center gap-2">
+        <span className={`w-2 h-2 rounded-full ${approved ? 'bg-green-400' : 'bg-dark-500'}`} />
+        {approved ? 'READ-ONLY SQL — validated and executed' : 'Last attempted SQL — not executed'}
+      </p>
+      <pre className="text-blue-300 font-mono text-sm whitespace-pre-wrap leading-relaxed" data-testid="sql">{sql}</pre>
+    </div>
+  );
+}
+
+function RefreshButton({ onRefresh }) {
+  const [state, setState] = useState('idle'); // idle | busy | done | error
+  const click = async () => {
+    setState('busy');
+    try { await onRefresh(); setState('done'); } catch { setState('error'); }
+  };
+  return (
+    <button type="button" onClick={click} disabled={state === 'busy' || state === 'done'}
+      className="btn-secondary !px-3 !py-1.5 !text-xs !rounded-lg mt-3 disabled:opacity-60 disabled:cursor-not-allowed">
+      {state === 'busy' ? 'Refreshing...' : state === 'done' ? 'Schema refreshed — ask again'
+        : state === 'error' ? 'Refresh failed — retry' : 'Refresh schema'}
+    </button>
+  );
+}
+
+export default function QueryResultCard({ response, onPin, onRefreshSchema, readOnly = false }) {
+  if (!response) return null;
+  const {
+    status, question, intent, plan, sql, validation, attempts = [], reasoning_trace: reasoningTrace = [],
+    clarify_message: clarifyMessage, message, result, trace_id: traceId, suggest_refresh: suggestRefresh,
+  } = response;
+
+  const panel = (validation || attempts.length > 0) && (
+    <ValidationPanel validation={validation} attempts={attempts} intent={intent} plan={plan}
+      reasoningTrace={reasoningTrace} />
+  );
+
+  let body;
+  if (status === 'EXECUTED') {
+    body = (<>
+      <SqlBlock sql={sql} approved />
+      {panel}
+      {result && (
+        <ChartView
+          columns={result.columns}
+          rows={result.rows}
+          rowCount={result.rowCount}
+          durationMs={result.durationMs}
+          truncated={result.truncated}
+          question={question}
+          readOnly={readOnly}
+          onPin={onPin && !readOnly ? chart => onPin(chart, response) : undefined}
+        />
+      )}
+    </>);
+  } else if (status === 'CLARIFY') {
+    body = (
+      <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-3" data-testid="clarify">
+        <p className="font-semibold text-amber-400 text-sm mb-1">Need clarification</p>
+        <p className="text-amber-300/80 text-sm">{clarifyMessage || message || 'Could you rephrase the question with more detail?'}</p>
+      </div>
+    );
+  } else if (status === 'BLOCKED') {
+    const reason = validation?.errors?.length ? validation.errors.join('; ') : message;
+    body = (<>
+      <div className="bg-red-500/10 border border-red-500/30 rounded-xl px-4 py-3" data-testid="blocked">
+        <p className="font-semibold text-red-400 text-sm mb-1">Blocked for safety</p>
+        {reason && <p className="text-red-300/80 text-sm">{reason}</p>}
+        <p className="text-red-300/60 text-xs mt-2">Nothing was executed. DataSphere only runs read-only queries.</p>
+      </div>
+      <SqlBlock sql={sql} approved={false} />
+      {panel}
+    </>);
+  } else {
+    // FAILED | EXEC_FAILED | ERROR (and anything unexpected)
+    body = (<>
+      <div className="bg-red-500/10 border border-red-500/30 rounded-xl px-4 py-3" data-testid="error">
+        <p className="font-semibold text-red-400 text-sm mb-1">
+          {status === 'EXEC_FAILED' ? 'The query could not be executed' : status === 'FAILED' ? 'Could not generate a valid query' : 'Something went wrong'}
+        </p>
+        <p className="text-red-300/80 text-sm">{message || 'An error occurred.'}</p>
+        {suggestRefresh && onRefreshSchema && <RefreshButton onRefresh={() => onRefreshSchema(response)} />}
+      </div>
+      <SqlBlock sql={sql} approved={false} />
+      {panel}
+    </>);
+  }
+
+  return (
+    <div className="space-y-4" data-testid="query-result" data-status={status}>
+      {body}
+      {traceId && (
+        <p className="text-[11px] text-dark-600 font-mono">trace {traceId}</p>
+      )}
+    </div>
+  );
+}

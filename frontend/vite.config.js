@@ -12,4 +12,12 @@ export default defineConfig({
       },
     },
   },
+  // ── Vitest ──────────────────────────────────────────────
+  test: {
+    environment: 'jsdom',
+    globals: true,
+    setupFiles: ['./src/test/setup.js'],
+    include: ['src/**/*.test.{js,jsx}'],
+    css: false,
+  },
 });
