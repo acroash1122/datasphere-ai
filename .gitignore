@@ -1,0 +1,44 @@
+# ── Dependencies / builds ──────────────────────────────
+node_modules/
+dist/
+build/
+coverage/
+venv/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# ── Secrets ────────────────────────────────────────────
+.env
+.env.*
+!.env.example
+
+# ── Logs ───────────────────────────────────────────────
+*.log
+logs/
+
+# ── Model weights & checkpoints (download link in README) ──
+ai-pipeline/output/
+**/checkpoint-*/
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.gguf
+
+# ── Datasets (raw Spider/BIRD + training splits) ───────
+ai-training/data/raw/
+ai-training/data/processed/train.jsonl
+ai-training/data/processed/valid.jsonl
+ai-training/data/processed/debug_*.jsonl
+*.sqlite
+
+# ── Local evaluation outputs ───────────────────────────
+ai-training/reports/*.raw.json
+
+# ── OS / editor ────────────────────────────────────────
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

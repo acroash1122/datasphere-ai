@@ -1,0 +1,23 @@
+const { DataTypes } = require('sequelize');
+const { sequelize } = require('../config/database');
+
+const User = sequelize.define('User', {
+  id:              { type: DataTypes.UUID, defaultValue: DataTypes.UUIDV4, primaryKey: true },
+  name:            { type: DataTypes.STRING(255), allowNull: false },
+  email:           { type: DataTypes.STRING(255), allowNull: false, unique: true,
+                     validate: { isEmail: true } },
+  password_hash:   { type: DataTypes.STRING(255), allowNull: false },
+  role_id:         { type: DataTypes.UUID, allowNull: false, field: 'role' },
+  organization_id: { type: DataTypes.UUID, allowNull: true },
+  status:          { type: DataTypes.ENUM('ACTIVE', 'SUSPENDED'), defaultValue: 'ACTIVE' },
+  login_attempts:  { type: DataTypes.INTEGER, defaultValue: 0 },
+  locked_until:    { type: DataTypes.DATE, allowNull: true },
+}, {
+  tableName:  'users',
+  underscored: true,
+  timestamps:  true,
+  createdAt:   'created_at',
+  updatedAt:   'updated_at',
+});
+
+module.exports = User;
