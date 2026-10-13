@@ -1,12 +1,18 @@
+# ── Training (GPU / Colab) ──
 torch
 transformers
 datasets
 accelerate
 peft
 trl
-bitsandbytes
+bitsandbytes          # GPU only; CPU-only machines can skip it
 sentencepiece
 evaluate
 sqlparse
 tqdm
 pandas
+
+# ── Evaluation (scripts/evaluate_model.py, scripts/build_test_sets.py) ──
+sqlglot>=30.7         # Valid-SQL rate, normalisation, ORDER BY detection
+psycopg[binary]>=3.2  # pg_test execution accuracy against datasphere_demo
+pytest>=8             # tests/test_evaluate.py
