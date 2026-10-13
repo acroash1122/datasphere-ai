@@ -1,5 +1,5 @@
 const { Sequelize } = require('sequelize');
-require('dotenv').config();
+require('dotenv').config();   // never overrides variables already set (tests set their own)
 
 const sequelize = new Sequelize(
   process.env.SYSTEM_DB_NAME,
@@ -9,13 +9,14 @@ const sequelize = new Sequelize(
     host:    process.env.SYSTEM_DB_HOST,
     port:    parseInt(process.env.SYSTEM_DB_PORT) || 5432,
     dialect: 'postgres',
-    logging: process.env.NODE_ENV === 'development' ? console.log : false,
-    pool:    { max: 10, min: 2, acquire: 30000, idle: 10000 },
+    // SQL echo only in development, at debug level (never parameters: no secrets)
+    logging: process.env.NODE_ENV === 'development' ? (sql) => require('./logger').debug(sql) : false,
+    pool:    { max: 10, min: process.env.NODE_ENV === 'test' ? 0 : 2, acquire: 30000, idle: 10000 },
   }
 );
 
 // Seed the three system roles if they don't exist yet.
-// Called once after sequelize.sync() in app.js.
+// Called after the migrations have run (server.js, migrate.js, test setup).
 async function seedRoles() {
   const Role = require('../models/Role');
   const ROLES = [

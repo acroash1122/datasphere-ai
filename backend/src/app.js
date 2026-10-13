@@ -1,24 +1,25 @@
 require('dotenv').config();
 
+/**
+ * Builds and exports the Express app. No listen(), no DB sync, no migrations —
+ * server.js does the startup; tests import this file directly with Supertest.
+ */
 const express              = require('express');
 const cors                 = require('cors');
 const helmet               = require('helmet');
 const rateLimit            = require('express-rate-limit');
-const { sequelize, seedRoles } = require('./config/database');
+const logger               = require('./config/logger');
 
-// ── Models (must be required before sync so Sequelize knows about them) ──────
-const User = require('./models/User');
-const Role = require('./models/Role');
-
-// ── Associations ─────────────────────────────────────────────────────────────
-User.belongsTo(Role, { foreignKey: { name: 'role_id', field: 'role' }, as: 'Role' });
-Role.hasMany(User,   { foreignKey: { name: 'role_id', field: 'role' }, as: 'Users' });
+// ── Models + associations (one place: models/index.js) ───────────────────────
+require('./models');
 
 // ── Routes ────────────────────────────────────────────────────────────────────
 const authRoutes       = require('./routes/auth.routes');
 const userRoutes       = require('./routes/user.routes');
 const connectionRoutes = require('./routes/connection.routes');
-const queryRoutes      = require('./routes/query.routes');
+const askRoutes        = require('./routes/ask.routes');
+const insightRoutes    = require('./routes/insight.routes');
+const auditRoutes      = require('./routes/audit.routes');
 
 const app = express();
 
@@ -29,12 +30,14 @@ app.use(cors({
   credentials: true,
 }));
 
-// ── Rate limiting ─────────────────────────────────────────────────────────────
-app.use(rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max:      100,
-  message:  { error: 'Too many requests. Please try again later.' },
-}));
+// ── Rate limiting (skipped in automated tests) ────────────────────────────────
+if (process.env.NODE_ENV !== 'test') {
+  app.use(rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max:      100,
+    message:  { error: 'Too many requests. Please try again later.' },
+  }));
+}
 
 // ── Body parsing ──────────────────────────────────────────────────────────────
 app.use(express.json({ limit: '10mb' }));
@@ -49,38 +52,24 @@ app.get('/health', (_req, res) =>
 app.use('/api/auth',        authRoutes);
 app.use('/api/users',       userRoutes);
 app.use('/api/connections', connectionRoutes);
-app.use('/api/query',       queryRoutes);
+app.use('/api/insights',    insightRoutes);
+app.use('/api/audit',       auditRoutes);
+app.use('/api',             askRoutes);         // POST /api/ask, POST /api/queries/:traceId/rerun
 
 // ── 404 ───────────────────────────────────────────────────────────────────────
 app.use((_req, res) => res.status(404).json({ error: 'Route not found.' }));
 
 // ── Global error handler ──────────────────────────────────────────────────────
 app.use((err, _req, res, _next) => {
-  console.error('Unhandled error:', err);
+  // Malformed JSON / oversized body from express.json()
+  if (err.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'Malformed JSON in request body.' });
+  }
+  if (err.type === 'entity.too.large') {
+    return res.status(413).json({ error: 'Request body too large.' });
+  }
+  logger.error('Unhandled error', { error: err.message, stack: err.stack });
   res.status(500).json({ error: 'Internal server error.' });
 });
-
-// ── Startup ───────────────────────────────────────────────────────────────────
-const PORT = process.env.PORT || 5000;
-const shouldAlterSync = process.env.DB_SYNC_ALTER === 'true';
-const shouldForceSync = process.env.DB_SYNC_FORCE === 'true';
-const syncOptions = {};
-
-if (shouldAlterSync) syncOptions.alter = true;
-if (shouldForceSync) syncOptions.force = true;
-
-sequelize
-  .sync(syncOptions)
-  .then(async () => {
-    await seedRoles();          // ensure ROLE_ADMIN / ROLE_EDITOR / ROLE_VIEWER exist
-    console.log('✅ Database synced and roles seeded.');
-    app.listen(PORT, () =>
-      console.log(`🚀 DataSphere Backend running on http://localhost:${PORT}`)
-    );
-  })
-  .catch(err => {
-    console.error('❌ Database sync failed:', err);
-    process.exit(1);
-  });
 
 module.exports = app;

@@ -1,12 +1,13 @@
-const express          = require('express');
-const { body }         = require('express-validator');
-const auth             = require('../middleware/auth.middleware');
-const { allowRoles }   = require('../middleware/rbac.middleware');
-const ctrl             = require('../controllers/user.controller');
-const router           = express.Router();
+const express               = require('express');
+const { body }              = require('express-validator');
+const auth                  = require('../middleware/auth.middleware');
+const { requirePermission } = require('../middleware/rbac.middleware');
+const ctrl                  = require('../controllers/user.controller');
+const router                = express.Router();
 
-// All user-management routes require authentication + ROLE_ADMIN
-router.use(auth, allowRoles(['ROLE_ADMIN']));
+// All user-management routes require authentication + 'users:manage' (Admin).
+// Every handler is scoped to the admin's own workspace.
+router.use(auth, requirePermission('users:manage'));
 
 // GET  /api/users/roles     — list available roles for dropdown
 router.get('/roles', ctrl.listRoles);
@@ -14,7 +15,7 @@ router.get('/roles', ctrl.listRoles);
 // GET  /api/users           — list all workspace users
 router.get('/', ctrl.listUsers);
 
-// POST /api/users           — admin creates a user with a chosen role
+// POST /api/users           — admin creates a user (joins the admin's workspace)
 router.post('/',
   body('name').trim().notEmpty().withMessage('Name is required'),
   body('email').isEmail().normalizeEmail().withMessage('Valid email is required'),

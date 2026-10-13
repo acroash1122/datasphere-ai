@@ -8,7 +8,9 @@ const User = sequelize.define('User', {
                      validate: { isEmail: true } },
   password_hash:   { type: DataTypes.STRING(255), allowNull: false },
   role_id:         { type: DataTypes.UUID, allowNull: false, field: 'role' },
-  organization_id: { type: DataTypes.UUID, allowNull: true },
+  workspace_id:    { type: DataTypes.UUID, allowNull: false,
+                     references: { model: 'workspaces', key: 'id' } },
+  organization_id: { type: DataTypes.UUID, allowNull: true },   // unused, kept for old rows
   status:          { type: DataTypes.ENUM('ACTIVE', 'SUSPENDED'), defaultValue: 'ACTIVE' },
   login_attempts:  { type: DataTypes.INTEGER, defaultValue: 0 },
   locked_until:    { type: DataTypes.DATE, allowNull: true },
