@@ -21,14 +21,14 @@ Status values: `Done` · `Done (code) — needs DB` (implemented + unit-tested, 
 | 1.3 | loadConnection on every :id route | Cross-workspace request → 404 | Done | `loadConnection` on every :connectionId route; ownership.test.js → 404. |
 | 1.4 | Config-object connections, SSL toggle, write-privilege warning | Password containing @ connects | Done | pg config objects (no URI), SSL toggle, write-privilege warning. `@`/`:` proven passed verbatim (test cluster is trust-auth). |
 | 1.5 | Schema refresh (hash), edit (re-test), soft delete | Unchanged refresh → "No changes" | Done | SHA-256 refresh ("No changes"), edit re-tests first, soft delete. Also fixed: read-only roles saw no PK/FK. |
-| 2.1 | Chat template at inference, training system prompt | Demo questions return parseable SQL | Done (code) — E2E pending | Chat template + exact training system prompt. |
+| 2.1 | Chat template at inference, training system prompt | Demo questions return parseable SQL | Done | Chat template default; NL2SQL.ipynb Rules prompt kept as PROMPT_STYLE=notebook; notebook refine_sql runs for both (sql_repair.py). |
 | 2.2 | test.jsonl (Spider dev) + pg_test.jsonl (50) | Both frozen, never trained on | Done | test.jsonl (1,034 Spider dev) + pg_test.jsonl (50, all golds run) frozen with sha256 manifest. ⚠ valid.jsonl == Spider dev (old eval loss was on the test set). |
-| 2.3 | Baseline eval checkpoint-200 vs 875 | Metrics table with real numbers | In progress | Evaluator ready (metric code verified 100% on gold-as-pred). Real CPU run pending. checkpoint-200 not on disk. |
+| 2.3 | Baseline eval checkpoint-200 vs 875 | Metrics table with real numbers | In progress | checkpoint-875, full pipeline, pg_test 50, CPU: chat 68% EX / 94% approved / 0 external calls (after linker fixes; was 62%); notebook prompt 52%. Spider run + checkpoint-200 pending. |
 | 2.4 | Local schema linker + FK join planner replace GPT-4o | Pipeline runs with network off, LLM_FALLBACK=off | Done (code) — E2E pending | schema_linker.py + FK BFS join planner; zero external calls by default. |
 | 2.5 | Optional: GGUF Q4 + llama.cpp | CPU < 10 s/question | Not started | Optional |
 | 2.6 | Retrain with early stopping + PG targets | Best ckpt auto-picked; EX recorded | Not started | Needs GPU (Colab) + your approval (ground rule 6) |
 | 3.1 | validator.py + test_validator.py | 30-query destructive set all BLOCKED | Done | 30/30 destructive set BLOCKED; 164 validator tests. |
-| 3.2 | Validator node + self-correction loop (max 3) | 80% of FIXABLE → APPROVED on pg_test | Done (code) — gate pending | Validator node + corrector loop (max 3); gate needs real-model run on pg_test. |
+| 3.2 | Validator node + self-correction loop (max 3) | 80% of FIXABLE → APPROVED on pg_test | In progress | FIXABLE→APPROVED 6/9 (67%) — below the 80% gate; 3/50 FAILED after 3 attempts. |
 | 4.1 | audit_events migration + immutability triggers | UPDATE on audit_events fails in a test | Done | UPDATE/DELETE/TRUNCATE on audit_events rejected (audit.test.js). |
 | 4.2 | Trace ID flow Node → FastAPI, events per stage | One question → complete event chain | Done | X-Trace-Id flow; ordered chain QUESTION→…→EXECUTED under one trace (mocked AI). |
 | 5.1 | executeReadOnly, per-connection pools, error mapping | Bypassing DELETE fails with 25006 | Done | Bypassing DELETE fails with 25006 even as superuser; 57014 timeout; 1,000-row cap. |
@@ -52,3 +52,5 @@ Status values: `Done` · `Done (code) — needs DB` (implemented + unit-tested, 
 ## Session log
 - **2026-10-13** — Read plan + SDD + code. Env: no GPU, PostgreSQL 18 local, Node 24, Python 3.13 venv. `backend/.env` system-DB password does not authenticate → DB-dependent gates pending. Git initialised, baseline committed. Wrote `docs/API_CONTRACT.md` (adaptations: UUID ids, Umzug migrations, `ai-pipeline/` path, self-registration creates a workspace).
 - **2026-10-13 (build)** — Build workflow (10 agents) done: 746 tests green (pytest 269+33, Jest 319, Vitest 125). Committed `04d081d`..`15d74cd` on `feat/60-percent`. Review→verify→fix + CI + Colab kit + live E2E workflow started.
+- **2026-10-14** — Integrated NL2SQL.ipynb (Rules prompt + refine_sql, `4e89b80`). Real-model A/B on pg_test (full pipeline, CPU): chat 62% EX vs notebook 52% → chat is default, notebook selectable (`363c0c0`). Fixed 6 schema-linker false clarifications (mock ceiling 88% → 100%). Review/CI/Colab workflow did not run (usage limit) — still to do. Backend `npm run dev` fails on the user's 5432 password (pre-existing); options given.
+- **2026-10-14** — Legacy users-table migration 0007 applied to the real DB (`f8fc75c`); ahsan@gmail.com promoted to Admin. Re-measured: 68% EX end-to-end (`pipeline_checkpoint-875_chat_pg_v2.json`).
