@@ -39,6 +39,21 @@ STOP = {
     'our', 'my', 'their', 'it', 'its', 'there', 'than', 'between', 'during', 'over',
     'under', 'across', 'within', 'since', 'until', 'up', 'as', 'into', 'about', 'want',
     'see', 'can', 'you', 'limit', 'best', 'worst', 'current', 'previous', 'ago', 'past',
+    # comparisons and quantities ("cost more than 100", "at least one order")
+    'more', 'less', 'fewer', 'greater', 'above', 'below', 'exceeding', 'equal', 'exactly',
+    'one', 'two', 'three', 'half', 'distinct', 'unique', 'different', 'any', 'some', 'only',
+    'new', 'ever', 'never', 'not', 'no', 'yet', 'still', 'also', 'just', 'currently',
+    # verbs that describe an event, not a column ("orders placed", "customers signed up")
+    'placed', 'place', 'signed', 'sign', 'registered', 'register', 'joined', 'join', 'made',
+    'make', 'created', 'happened', 'occurred', 'live', 'lives', 'living', 'located', 'belong',
+    'belongs', 'included', 'includes', 'include', 'brings', 'bring',
+}
+
+# Month names: a time filter, never a table/column link.
+MONTHS = {
+    'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september',
+    'october', 'november', 'december', 'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug',
+    'sep', 'sept', 'oct', 'nov', 'dec',
 }
 
 # Time words: they set a time grain or a time filter, never a table/column link.
@@ -60,6 +75,14 @@ ANALYSIS_WORDS = {
 METRIC_SYNONYMS = {'revenue', 'sale', 'sales', 'turnover', 'income', 'earning', 'earnings'}
 METRIC_COLUMN_NAMES = ['revenue', 'sale', 'amount', 'total', 'price']   # preference order
 ORDER_LIKE_WORDS = {'order', 'sale', 'invoice', 'transaction', 'payment', 'purchase'}
+
+# Generic column words: question word -> column names it usually means (preference order).
+COLUMN_SYNONYMS = {
+    'cost':  ['price', 'cost', 'unit_price', 'amount'],
+    'costs': ['price', 'cost', 'unit_price', 'amount'],
+    'spend': ['total', 'amount'], 'spent': ['total', 'amount'], 'spending': ['total', 'amount'],
+    'worth': ['total', 'amount', 'price'],
+}
 
 ENTITY_SYNONYMS = [
     {'customer', 'client', 'buyer', 'shopper', 'purchaser', 'consumer'},
@@ -211,6 +234,14 @@ def _builtin_synonym(tok, schema_json):
                     best, best_score = f"{table['name']}.{col['name']}", score
         return [best] if best else None
 
+    if tok in COLUMN_SYNONYMS:
+        for wanted in COLUMN_SYNONYMS[tok]:
+            hits = [f"{t['name']}.{c['name']}" for t in _tables(schema_json)
+                    for c in t.get('columns', []) if c['name'].lower() == wanted and _is_numeric(c)]
+            if hits:
+                return hits[:1]
+        return None
+
     for group in ENTITY_SYNONYMS:
         if tok not in group:
             continue
@@ -227,8 +258,25 @@ def _normalise(question):
     return ' '.join(re.findall(r'[a-z0-9]+', (question or '').lower()))
 
 
+def _value_words(question):
+    """
+    Words that look like data values, not schema names: capitalised words after the
+    first word ('Electronics', 'Lahore', 'West') and quoted text. They don't count
+    against confidence when they match no table or column (the model puts them in WHERE).
+    """
+    text = question or ''
+    quoted = re.findall(r"['\"]([^'\"]+)['\"]", text)
+    first = re.match(r'\s*\S+', text)
+    rest = text[first.end():] if first else text
+    capitalised = re.findall(r'\b[A-Z][A-Za-z]+\b', rest)
+    out = set()
+    for w in capitalised + [w for q in quoted for w in q.split()]:
+        out.update(singular(t) for t in re.findall(r'[a-z0-9]+', w.lower()))
+    return out
+
+
 def _is_content(raw):
-    return not (raw in STOP or raw in TIME_WORDS or raw in ANALYSIS_WORDS or raw.isdigit()
+    return not (raw in STOP or raw in TIME_WORDS or raw in MONTHS or raw in ANALYSIS_WORDS or raw.isdigit()
                 or singular(raw) in STOP or singular(raw) in ANALYSIS_WORDS)
 
 
@@ -484,7 +532,10 @@ def link_schema(question, schema_json, synonyms=None, threshold=FUZZ_THRESHOLD):
         time_filter['years'] = sorted(set(years))
 
     # 8. Confidence: 60% coverage of content words + 40% "found a table".
-    covered = len(links) / max(len(tokens), 1)
+    #    Unlinked words that look like data values ('Electronics') are not counted.
+    values = [t for t in tokens if t not in links and t in _value_words(question)]
+    scored = [t for t in tokens if t not in values]
+    covered = len([t for t in scored if t in links]) / max(len(scored), 1)
     has_table = bool(links)
     confidence = round(0.6 * covered + 0.4 * has_table, 2) if links else 0.0
     if ambiguous:
@@ -501,7 +552,7 @@ def link_schema(question, schema_json, synonyms=None, threshold=FUZZ_THRESHOLD):
     else:
         intent = 'LIST'
 
-    unlinked = [t for t in tokens if t not in links]
+    unlinked = [t for t in scored if t not in links]
     ambiguity_hint = None
     if confidence < CLARIFY_THRESHOLD:
         ambiguity_hint = _clarification(ambiguous, unlinked, links, schema_json)
@@ -529,6 +580,7 @@ def link_schema(question, schema_json, synonyms=None, threshold=FUZZ_THRESHOLD):
         'links': links,
         'ambiguous': ambiguous,
         'unlinked': unlinked,
+        'values': values,
         'ambiguity_hint': ambiguity_hint,
         'trace': trace,
     }

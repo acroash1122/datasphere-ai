@@ -270,3 +270,35 @@ def test_plan_steps_are_plain_english(schema):
     p = plan_query(link_schema('top 5 customers by total orders', schema), schema)
     assert p['plan_steps'][0] == 'Start from the orders table.'
     assert any('top 5' in s for s in p['plan_steps'])
+
+
+# ── False clarifications found by the pg_test pipeline evaluation ─────────────
+
+@pytest.mark.parametrize('question, table', [
+    ('How many distinct customers have placed at least one order?', 'orders'),
+    ('How many orders were placed in December 2025?', 'orders'),
+    ('How many new customers signed up in each year?', 'customers'),
+    ('What was the total revenue in the first half of 2024 (January to June)?', 'orders'),
+    ('Which Electronics products cost more than 100?', 'products'),
+    ('Which products cost less than 20?', 'products'),
+])
+def test_everyday_wording_does_not_trigger_clarification(schema, question, table):
+    r = link_schema(question, schema)
+    assert r['confidence'] >= 0.70, (r['unlinked'], r['confidence'])
+    assert r['ambiguity_hint'] is None
+    assert table in r['tables']
+
+
+def test_cost_means_price(schema):
+    r = link_schema('Which products cost less than 20?', schema)
+    assert r['links']['cost'] == ['products.price']
+
+
+def test_capitalised_value_is_not_counted_as_unknown(schema):
+    r = link_schema('Which Electronics products cost more than 100?', schema)
+    assert r['values'] == ['electronic'] and r['unlinked'] == []
+
+
+def test_genuinely_unknown_words_still_clarify(schema):
+    r = link_schema('how many widgets were sold', schema)
+    assert r['confidence'] < 0.70 and r['ambiguity_hint']

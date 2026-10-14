@@ -70,9 +70,14 @@ def build_messages(question: str, schema_json: Union[dict, str],
 # The raw-text "Rules" prompt that produced correct SQL in the notebook demos:
 # instructions + rules, the question, a multi-line CREATE TABLE schema, then
 # "SQL:". No chat template. Selected with PROMPT_STYLE=notebook.
+#
+# Default is "chat": on pg_test through the full pipeline (checkpoint-875, CPU) the
+# chat template scored 62% EX at 22 s/question vs 52% at 48 s for the notebook
+# prompt (ai-training/reports/pipeline_checkpoint-875_*_pg.json). The notebook's
+# refine_sql repair runs for both styles.
 
 PROMPT_STYLES = ("notebook", "chat")
-DEFAULT_PROMPT_STYLE = "notebook"
+DEFAULT_PROMPT_STYLE = "chat"
 
 NOTEBOOK_HEADER = (
     "You are DataSphere Text-to-SQL model.\n"
@@ -293,8 +298,8 @@ def generate_sql(question: str, schema_json: Union[dict, str],
                  correction: Optional[dict] = None, style: Optional[str] = None) -> dict:
     """
     Runs the fine-tuned model once (greedy).
-      style 'notebook'  raw "Rules" prompt from NL2SQL.ipynb (default)
-      style 'chat'      training chat template (system + user messages)
+      style 'chat'      training chat template (system + user messages) (default)
+      style 'notebook'  raw "Rules" prompt from NL2SQL.ipynb
     Returns {sql, latency_ms, raw, prompt_style, repairs}: `sql` is clean_sql(raw)
     plus the notebook's WHERE→HAVING repair, `raw` the decoded new tokens only.
     """

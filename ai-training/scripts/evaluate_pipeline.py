@@ -189,7 +189,7 @@ def main(argv=None):
     finally:
         executor.close()
 
-    style = "mock" if args.mock_generator else (os.getenv("PROMPT_STYLE") or "notebook")
+    style = "mock" if args.mock_generator else (os.getenv("PROMPT_STYLE") or "chat")
     report = {
         "meta": {"prompt_style": style, "checkpoint": os.environ["ADAPTER_PATH"], "device": device,
                  "test_file": str(Path(args.test_file).resolve()), "llm_fallback": os.getenv("LLM_FALLBACK"),

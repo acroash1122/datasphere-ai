@@ -1,0 +1,981 @@
+{
+  "meta": {
+    "prompt_style": "notebook",
+    "checkpoint": "C:\\University\\FYP\\Project(DataSphere)\\datasphere-ai\\ai-pipeline\\output\\checkpoint-875",
+    "device": "cpu",
+    "test_file": "C:\\University\\FYP\\Project(DataSphere)\\datasphere-ai\\ai-training\\data\\processed\\pg_test.jsonl",
+    "llm_fallback": "off",
+    "wall_time_s": 2388.5,
+    "created_at": "2026-10-14T00:40:54+00:00"
+  },
+  "summary": {
+    "n": 50,
+    "execution_accuracy": 52.0,
+    "approved_rate": 80.0,
+    "status_counts": {
+      "APPROVED": 40,
+      "CLARIFY": 6,
+      "FAILED": 4
+    },
+    "fixable_seen": 8,
+    "fixable_recovered": 4,
+    "fixable_recovery_rate": 50.0,
+    "external_calls_per_100": 0.0,
+    "avg_latency_s": 47.59
+  },
+  "results": [
+    {
+      "id": "pg_001",
+      "category": "simple",
+      "question": "How many customers are there?",
+      "gold_sql": "SELECT COUNT(*) AS customer_count FROM customers;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  COUNT(*)\nFROM customers\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 13.218,
+      "execution_match": true,
+      "pred_error": null
+    },
+    {
+      "id": "pg_002",
+      "category": "simple",
+      "question": "How many products are there?",
+      "gold_sql": "SELECT COUNT(*) AS product_count FROM products;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  COUNT(*)\nFROM products\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 13.836,
+      "execution_match": true,
+      "pred_error": null
+    },
+    {
+      "id": "pg_003",
+      "category": "simple",
+      "question": "How many orders have been placed in total?",
+      "gold_sql": "SELECT COUNT(*) AS order_count FROM orders;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  COUNT(*)\nFROM orders AS T1\nJOIN customers AS T2\n  ON T1.customer_id = T2.id\nGROUP BY\n  T1.order_date\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 21.17,
+      "execution_match": false,
+      "pred_error": null
+    },
+    {
+      "id": "pg_004",
+      "category": "simple",
+      "question": "List all product categories.",
+      "gold_sql": "SELECT DISTINCT category FROM products;",
+      "status": "APPROVED",
+      "sql": "SELECT DISTINCT\n  category\nFROM products\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 13.913,
+      "execution_match": true,
+      "pred_error": null
+    },
+    {
+      "id": "pg_005",
+      "category": "simple",
+      "question": "List all the different cities our customers live in.",
+      "gold_sql": "SELECT DISTINCT city FROM customers;",
+      "status": "APPROVED",
+      "sql": "SELECT DISTINCT\n  city\nFROM customers\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 15.743,
+      "execution_match": true,
+      "pred_error": null
+    },
+    {
+      "id": "pg_006",
+      "category": "simple",
+      "question": "What are the possible order statuses?",
+      "gold_sql": "SELECT DISTINCT status FROM orders;",
+      "status": "APPROVED",
+      "sql": "SELECT DISTINCT\n  status\nFROM orders\nGROUP BY\n  status\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 17.247,
+      "execution_match": true,
+      "pred_error": null
+    },
+    {
+      "id": "pg_007",
+      "category": "simple",
+      "question": "Show the name and price of every product.",
+      "gold_sql": "SELECT name, price FROM products;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  name,\n  price\nFROM products\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 15.558,
+      "execution_match": true,
+      "pred_error": null
+    },
+    {
+      "id": "pg_008",
+      "category": "aggregate",
+      "question": "What is the total revenue from all orders?",
+      "gold_sql": "SELECT SUM(total) AS total_revenue FROM orders;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  SUM(total)\nFROM orders AS T1\nJOIN customers AS T2\n  ON T1.customer_id = T2.id\nWHERE\n  T2.name = 'John' AND T1.status = 'Shipped'\nGROUP BY\n  T1.order_date\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 27.139,
+      "execution_match": false,
+      "pred_error": null
+    },
+    {
+      "id": "pg_009",
+      "category": "aggregate",
+      "question": "What is the average order total?",
+      "gold_sql": "SELECT AVG(total) AS average_order_total FROM orders;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  AVG(total)\nFROM orders\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 16.863,
+      "execution_match": true,
+      "pred_error": null
+    },
+    {
+      "id": "pg_010",
+      "category": "aggregate",
+      "question": "What is the price of the most expensive product?",
+      "gold_sql": "SELECT MAX(price) AS max_price FROM products;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  MAX(price)\nFROM products\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 16.581,
+      "execution_match": true,
+      "pred_error": null
+    },
+    {
+      "id": "pg_011",
+      "category": "aggregate",
+      "question": "What is the price of the cheapest product?",
+      "gold_sql": "SELECT MIN(price) AS min_price FROM products;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  MIN(price)\nFROM products\nWHERE\n  price = (\n    SELECT\n      MIN(price)\n    FROM products\n  )\nLIMIT 1000",
+      "attempts": 3,
+      "attempt_statuses": [
+        "FIXABLE",
+        "FIXABLE",
+        "APPROVED"
+      ],
+      "recovered": true,
+      "had_fixable": true,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 152.913,
+      "execution_match": true,
+      "pred_error": null
+    },
+    {
+      "id": "pg_012",
+      "category": "aggregate",
+      "question": "How many items have been sold in total across all orders?",
+      "gold_sql": "SELECT SUM(quantity) AS items_sold FROM order_items;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  SUM(quantity)\nFROM order_items AS T1\nJOIN orders AS T2\n  ON T1.order_id = T2.id\nGROUP BY\n  T2.status\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 42.078,
+      "execution_match": false,
+      "pred_error": null
+    },
+    {
+      "id": "pg_013",
+      "category": "aggregate",
+      "question": "What is the total revenue from completed orders?",
+      "gold_sql": "SELECT SUM(total) AS completed_revenue FROM orders WHERE status = 'completed';",
+      "status": "APPROVED",
+      "sql": "SELECT\n  SUM(total)\nFROM orders\nWHERE\n  status = 'completed'\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 30.302,
+      "execution_match": true,
+      "pred_error": null
+    },
+    {
+      "id": "pg_014",
+      "category": "aggregate",
+      "question": "How many distinct customers have placed at least one order?",
+      "gold_sql": "SELECT COUNT(DISTINCT customer_id) AS ordering_customers FROM orders;",
+      "status": "CLARIFY",
+      "sql": null,
+      "attempts": 0,
+      "attempt_statuses": [],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": "I'm not sure what 'distinct', 'placed', 'one' refers to. Which table or column do you mean?",
+      "latency_s": 0.005,
+      "execution_match": false,
+      "pred_error": null
+    },
+    {
+      "id": "pg_015",
+      "category": "group",
+      "question": "What is the average order total by status?",
+      "gold_sql": "SELECT status, AVG(total) AS average_total FROM orders GROUP BY status;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  AVG(total),\n  status\nFROM orders\nGROUP BY\n  status\nLIMIT 1000",
+      "attempts": 3,
+      "attempt_statuses": [
+        "FIXABLE",
+        "FIXABLE",
+        "APPROVED"
+      ],
+      "recovered": true,
+      "had_fixable": true,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 116.152,
+      "execution_match": true,
+      "pred_error": null
+    },
+    {
+      "id": "pg_016",
+      "category": "group",
+      "question": "How many customers are in each region?",
+      "gold_sql": "SELECT region, COUNT(*) AS customer_count FROM customers GROUP BY region;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  COUNT(*),\n  region\nFROM customers\nGROUP BY\n  region\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 30.63,
+      "execution_match": true,
+      "pred_error": null
+    },
+    {
+      "id": "pg_017",
+      "category": "group",
+      "question": "How many products are in each category?",
+      "gold_sql": "SELECT category, COUNT(*) AS product_count FROM products GROUP BY category;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  COUNT(*),\n  category\nFROM products\nGROUP BY\n  category\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 28.276,
+      "execution_match": true,
+      "pred_error": null
+    },
+    {
+      "id": "pg_018",
+      "category": "group",
+      "question": "How many orders are there for each status?",
+      "gold_sql": "SELECT status, COUNT(*) AS order_count FROM orders GROUP BY status;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  COUNT(*),\n  status\nFROM orders\nGROUP BY\n  status\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 29.457,
+      "execution_match": true,
+      "pred_error": null
+    },
+    {
+      "id": "pg_019",
+      "category": "group",
+      "question": "What is the average product price per category?",
+      "gold_sql": "SELECT category, AVG(price) AS average_price FROM products GROUP BY category;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  AVG(price),\n  category\nFROM products\nGROUP BY\n  category\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 28.737,
+      "execution_match": true,
+      "pred_error": null
+    },
+    {
+      "id": "pg_020",
+      "category": "group",
+      "question": "How many customers live in each city?",
+      "gold_sql": "SELECT city, COUNT(*) AS customer_count FROM customers GROUP BY city;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  COUNT(*),\n  city\nFROM customers\nGROUP BY\n  city\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 30.414,
+      "execution_match": true,
+      "pred_error": null
+    },
+    {
+      "id": "pg_021",
+      "category": "group",
+      "question": "What is the total revenue for each order status?",
+      "gold_sql": "SELECT status, SUM(total) AS revenue FROM orders GROUP BY status;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  SUM(total),\n  status\nFROM orders\nGROUP BY\n  status\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 30.12,
+      "execution_match": true,
+      "pred_error": null
+    },
+    {
+      "id": "pg_022",
+      "category": "join",
+      "question": "What is the total revenue by region?",
+      "gold_sql": "SELECT c.region, SUM(o.total) AS revenue FROM orders o JOIN customers c ON c.id = o.customer_id GROUP BY c.region;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  SUM(T1.total),\n  T2.region\nFROM orders AS T1\nJOIN customers AS T2\n  ON T1.customer_id = T2.id\nGROUP BY\n  T2.region\nLIMIT 1000",
+      "attempts": 2,
+      "attempt_statuses": [
+        "FIXABLE",
+        "APPROVED"
+      ],
+      "recovered": true,
+      "had_fixable": true,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 87.889,
+      "execution_match": true,
+      "pred_error": null
+    },
+    {
+      "id": "pg_023",
+      "category": "join",
+      "question": "What share of orders includes each product category, as a percentage?",
+      "gold_sql": "SELECT p.category, ROUND(100.0 * COUNT(DISTINCT oi.order_id) / (SELECT COUNT(*) FROM orders), 1) AS share_of_orders_pct FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.category;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  T1.category,\n  COUNT(*),\n  SUM(T2.quantity),\n  AVG(T2.unit_price)\nFROM products AS T1\nJOIN order_items AS T2\n  ON T1.id = T2.product_id\nJOIN orders AS T3\n  ON T2.order_id = T3.id\nGROUP BY\n  T1.category\nHAVING\n  COUNT(*) > 0 AND SUM(T2.quantity) > 0 AND AVG(T2.unit_price) > 0\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 66.832,
+      "execution_match": false,
+      "pred_error": null
+    },
+    {
+      "id": "pg_024",
+      "category": "join",
+      "question": "What is the total sales amount for each product category?",
+      "gold_sql": "SELECT p.category, SUM(oi.quantity * oi.unit_price) AS sales FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.category;",
+      "status": "FAILED",
+      "sql": "SELECT sum(T1.total) ,  T2.category FROM orders AS T1 JOIN products AS T2 ON T1.product_id = T2.id GROUP BY T2.category",
+      "attempts": 3,
+      "attempt_statuses": [
+        "FIXABLE",
+        "FIXABLE",
+        "FIXABLE"
+      ],
+      "recovered": false,
+      "had_fixable": true,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 169.205,
+      "execution_match": false,
+      "pred_error": null
+    },
+    {
+      "id": "pg_025",
+      "category": "join",
+      "question": "What total quantity has been sold of each product?",
+      "gold_sql": "SELECT p.name, SUM(oi.quantity) AS quantity_sold FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.id, p.name;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  SUM(T1.quantity),\n  T2.name\nFROM order_items AS T1\nJOIN products AS T2\n  ON T1.product_id = T2.id\nGROUP BY\n  T2.name\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 43.015,
+      "execution_match": true,
+      "pred_error": null
+    },
+    {
+      "id": "pg_026",
+      "category": "join",
+      "question": "How many orders were placed by customers in each city?",
+      "gold_sql": "SELECT c.city, COUNT(o.id) AS order_count FROM orders o JOIN customers c ON c.id = o.customer_id GROUP BY c.city;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  COUNT(*),\n  city\nFROM customers\nGROUP BY\n  city\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 36.875,
+      "execution_match": false,
+      "pred_error": null
+    },
+    {
+      "id": "pg_027",
+      "category": "join",
+      "question": "What is the average order total in each region?",
+      "gold_sql": "SELECT c.region, AVG(o.total) AS average_total FROM orders o JOIN customers c ON c.id = o.customer_id GROUP BY c.region;",
+      "status": "FAILED",
+      "sql": "SELECT avg(total) ,  region FROM orders GROUP BY region",
+      "attempts": 3,
+      "attempt_statuses": [
+        "FIXABLE",
+        "FIXABLE",
+        "FIXABLE"
+      ],
+      "recovered": false,
+      "had_fixable": true,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 505.768,
+      "execution_match": false,
+      "pred_error": null
+    },
+    {
+      "id": "pg_028",
+      "category": "join",
+      "question": "Show the order id, order date and customer name of every order with a total above 1000.",
+      "gold_sql": "SELECT o.id, o.order_date, c.name FROM orders o JOIN customers c ON c.id = o.customer_id WHERE o.total > 1000;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  t1.id,\n  t1.order_date,\n  t2.name\nFROM orders AS t1\nJOIN customers AS t2\n  ON t1.customer_id = t2.id\nWHERE\n  total > 1000\nGROUP BY\n  t1.id,\n  t1.order_date,\n  t2.name\nLIMIT 1000",
+      "attempts": 3,
+      "attempt_statuses": [
+        "FIXABLE",
+        "FIXABLE",
+        "APPROVED"
+      ],
+      "recovered": true,
+      "had_fixable": true,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 113.383,
+      "execution_match": true,
+      "pred_error": null
+    },
+    {
+      "id": "pg_029",
+      "category": "time",
+      "question": "Show the monthly revenue in 2025.",
+      "gold_sql": "SELECT date_trunc('month', order_date)::date AS month, SUM(total) AS revenue FROM orders WHERE order_date >= DATE '2025-01-01' AND order_date < DATE '2026-01-01' GROUP BY 1 ORDER BY 1;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  SUM(total)\nFROM orders\nWHERE\n  order_date LIKE '2025%'\nGROUP BY\n  CAST(order_date AS TEXT)\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 20.246,
+      "execution_match": false,
+      "pred_error": "SQLSTATE 42883: operator does not exist: date ~~ unknown"
+    },
+    {
+      "id": "pg_030",
+      "category": "time",
+      "question": "How many orders were placed each month in 2024?",
+      "gold_sql": "SELECT date_trunc('month', order_date)::date AS month, COUNT(*) AS order_count FROM orders WHERE order_date >= DATE '2024-01-01' AND order_date < DATE '2025-01-01' GROUP BY 1 ORDER BY 1;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  COUNT(*),\n  EXTRACT(YEAR FROM order_date),\n  EXTRACT(MONTH FROM order_date)\nFROM orders\nWHERE\n  EXTRACT(YEAR FROM order_date) = 2024\nGROUP BY\n  EXTRACT(YEAR FROM order_date),\n  EXTRACT(MONTH FROM order_date)\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 29.092,
+      "execution_match": false,
+      "pred_error": null
+    },
+    {
+      "id": "pg_031",
+      "category": "time",
+      "question": "What was the total revenue in each year?",
+      "gold_sql": "SELECT EXTRACT(YEAR FROM order_date)::int AS year, SUM(total) AS revenue FROM orders GROUP BY 1 ORDER BY 1;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  SUM(total),\n  EXTRACT(YEAR FROM order_date)\nFROM orders\nGROUP BY\n  EXTRACT(YEAR FROM order_date)\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 20.067,
+      "execution_match": true,
+      "pred_error": null
+    },
+    {
+      "id": "pg_032",
+      "category": "time",
+      "question": "How many orders were placed in December 2025?",
+      "gold_sql": "SELECT COUNT(*) AS order_count FROM orders WHERE order_date >= DATE '2025-12-01' AND order_date < DATE '2026-01-01';",
+      "status": "CLARIFY",
+      "sql": null,
+      "attempts": 0,
+      "attempt_statuses": [],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": "I'm not sure what 'placed', 'december' refers to. Which table or column do you mean?",
+      "latency_s": 0.004,
+      "execution_match": false,
+      "pred_error": null
+    },
+    {
+      "id": "pg_033",
+      "category": "time",
+      "question": "How many new customers signed up in each year?",
+      "gold_sql": "SELECT EXTRACT(YEAR FROM created_at)::int AS year, COUNT(*) AS new_customers FROM customers GROUP BY 1 ORDER BY 1;",
+      "status": "CLARIFY",
+      "sql": null,
+      "attempts": 0,
+      "attempt_statuses": [],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": "I'm not sure what 'new', 'signed' refers to. Which table or column do you mean?",
+      "latency_s": 0.003,
+      "execution_match": false,
+      "pred_error": null
+    },
+    {
+      "id": "pg_034",
+      "category": "time",
+      "question": "What was the revenue in each quarter of 2025?",
+      "gold_sql": "SELECT EXTRACT(QUARTER FROM order_date)::int AS quarter, SUM(total) AS revenue FROM orders WHERE order_date >= DATE '2025-01-01' AND order_date < DATE '2026-01-01' GROUP BY 1 ORDER BY 1;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  SUM(total),\n  order_date\nFROM orders\nWHERE\n  order_date LIKE '2025%'\nGROUP BY\n  order_date\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 20.382,
+      "execution_match": false,
+      "pred_error": "SQLSTATE 42883: operator does not exist: date ~~ unknown"
+    },
+    {
+      "id": "pg_035",
+      "category": "time",
+      "question": "What was the total revenue in the first half of 2024 (January to June)?",
+      "gold_sql": "SELECT SUM(total) AS revenue FROM orders WHERE order_date >= DATE '2024-01-01' AND order_date < DATE '2024-07-01';",
+      "status": "CLARIFY",
+      "sql": null,
+      "attempts": 0,
+      "attempt_statuses": [],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": "I'm not sure what 'half', 'january', 'june' refers to. Which table or column do you mean?",
+      "latency_s": 0.004,
+      "execution_match": false,
+      "pred_error": null
+    },
+    {
+      "id": "pg_036",
+      "category": "top-n",
+      "question": "Who are the top 5 customers by total spend?",
+      "gold_sql": "SELECT c.name, SUM(o.total) AS total_spend FROM orders o JOIN customers c ON c.id = o.customer_id GROUP BY c.id, c.name ORDER BY total_spend DESC, c.id LIMIT 5;",
+      "status": "FAILED",
+      "sql": "SELECT name FROM customers GROUP BY name ORDER BY sum(customers.spend) DESC LIMIT 5",
+      "attempts": 3,
+      "attempt_statuses": [
+        "FIXABLE",
+        "FIXABLE",
+        "FIXABLE"
+      ],
+      "recovered": false,
+      "had_fixable": true,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 75.566,
+      "execution_match": false,
+      "pred_error": null
+    },
+    {
+      "id": "pg_037",
+      "category": "top-n",
+      "question": "What are the top 3 best-selling products by quantity sold?",
+      "gold_sql": "SELECT p.name, SUM(oi.quantity) AS quantity_sold FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.id, p.name ORDER BY quantity_sold DESC, p.id LIMIT 3;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  product_id,\n  SUM(quantity)\nFROM order_items\nGROUP BY\n  product_id\nORDER BY\n  SUM(quantity) DESC\nLIMIT 3",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 30.306,
+      "execution_match": false,
+      "pred_error": null
+    },
+    {
+      "id": "pg_038",
+      "category": "top-n",
+      "question": "List the 5 most expensive products with their prices.",
+      "gold_sql": "SELECT name, price FROM products ORDER BY price DESC, id LIMIT 5;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  name,\n  price\nFROM products\nORDER BY\n  price DESC\nLIMIT 5",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 21.84,
+      "execution_match": true,
+      "pred_error": null
+    },
+    {
+      "id": "pg_039",
+      "category": "top-n",
+      "question": "Which 3 cities have the most customers?",
+      "gold_sql": "SELECT city, COUNT(*) AS customer_count FROM customers GROUP BY city ORDER BY customer_count DESC, city LIMIT 3;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  city,\n  COUNT(*)\nFROM customers\nGROUP BY\n  city\nORDER BY\n  COUNT(*) DESC\nLIMIT 3",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 24.142,
+      "execution_match": true,
+      "pred_error": null
+    },
+    {
+      "id": "pg_040",
+      "category": "top-n",
+      "question": "Which month of 2025 had the highest revenue?",
+      "gold_sql": "SELECT date_trunc('month', order_date)::date AS month, SUM(total) AS revenue FROM orders WHERE order_date >= DATE '2025-01-01' AND order_date < DATE '2026-01-01' GROUP BY 1 ORDER BY revenue DESC LIMIT 1;",
+      "status": "FAILED",
+      "sql": "SELECT T1.order_month ,  max(T2.total) FROM (SELECT order_date ,  extract(month FROM order_date) AS order_month FROM orders WHERE extract(year FROM order_date) = 2025) AS T1 JOIN orders AS T2 ON T1.order_month  =  T2.order_month GROUP BY T1.order_month ORDER BY max(T2.total) DESC LIMIT 1",
+      "attempts": 3,
+      "attempt_statuses": [
+        "FIXABLE",
+        "FIXABLE",
+        "FIXABLE"
+      ],
+      "recovered": false,
+      "had_fixable": true,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 181.845,
+      "execution_match": false,
+      "pred_error": null
+    },
+    {
+      "id": "pg_041",
+      "category": "top-n",
+      "question": "Show the 5 largest orders by total, with their id and total.",
+      "gold_sql": "SELECT id, total FROM orders ORDER BY total DESC, id LIMIT 5;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  id,\n  total\nFROM orders\nORDER BY\n  total DESC\nLIMIT 5",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 39.441,
+      "execution_match": true,
+      "pred_error": null
+    },
+    {
+      "id": "pg_042",
+      "category": "top-n",
+      "question": "Which product category brings in the most sales revenue?",
+      "gold_sql": "SELECT p.category, SUM(oi.quantity * oi.unit_price) AS sales FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.category ORDER BY sales DESC LIMIT 1;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  T1.category\nFROM products AS T1\nJOIN order_items AS T2\n  ON T1.id = T2.product_id\nJOIN orders AS T3\n  ON T2.order_id = T3.id\nGROUP BY\n  T1.category\nORDER BY\n  SUM(T3.total) DESC\nLIMIT 1",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 39.011,
+      "execution_match": false,
+      "pred_error": null
+    },
+    {
+      "id": "pg_043",
+      "category": "filter",
+      "question": "List the names and emails of customers who live in Lahore.",
+      "gold_sql": "SELECT name, email FROM customers WHERE city = 'Lahore';",
+      "status": "APPROVED",
+      "sql": "SELECT\n  name,\n  email\nFROM customers\nWHERE\n  city = 'Lahore'\nGROUP BY\n  city\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 23.094,
+      "execution_match": false,
+      "pred_error": "SQLSTATE 42803: column \"customers.name\" must appear in the GROUP BY clause or be used in an aggregate function"
+    },
+    {
+      "id": "pg_044",
+      "category": "filter",
+      "question": "Which Electronics products cost more than 100?",
+      "gold_sql": "SELECT name, price FROM products WHERE category = 'Electronics' AND price > 100;",
+      "status": "CLARIFY",
+      "sql": null,
+      "attempts": 0,
+      "attempt_statuses": [],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": "I'm not sure what 'electronic', 'cost', 'more' refers to. Which table or column do you mean?",
+      "latency_s": 0.004,
+      "execution_match": false,
+      "pred_error": null
+    },
+    {
+      "id": "pg_045",
+      "category": "filter",
+      "question": "How many orders were cancelled?",
+      "gold_sql": "SELECT COUNT(*) AS cancelled_orders FROM orders WHERE status = 'cancelled';",
+      "status": "APPROVED",
+      "sql": "SELECT\n  COUNT(*)\nFROM orders\nWHERE\n  status = 'Cancelled'\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 22.135,
+      "execution_match": false,
+      "pred_error": null
+    },
+    {
+      "id": "pg_046",
+      "category": "filter",
+      "question": "Show the id, order date and total of all pending orders.",
+      "gold_sql": "SELECT id, order_date, total FROM orders WHERE status = 'pending';",
+      "status": "APPROVED",
+      "sql": "SELECT\n  id,\n  order_date,\n  SUM(total)\nFROM orders\nWHERE\n  status = 'pending'\nGROUP BY\n  id,\n  order_date,\n  status\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 28.271,
+      "execution_match": true,
+      "pred_error": null
+    },
+    {
+      "id": "pg_047",
+      "category": "filter",
+      "question": "Which products cost less than 20?",
+      "gold_sql": "SELECT name, price FROM products WHERE price < 20;",
+      "status": "CLARIFY",
+      "sql": null,
+      "attempts": 0,
+      "attempt_statuses": [],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": "I'm not sure what 'cost', 'less' refers to. Which table or column do you mean?",
+      "latency_s": 0.004,
+      "execution_match": false,
+      "pred_error": null
+    },
+    {
+      "id": "pg_048",
+      "category": "filter",
+      "question": "Which customers have never placed an order?",
+      "gold_sql": "SELECT c.name, c.email FROM customers c WHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id);",
+      "status": "APPROVED",
+      "sql": "SELECT\n  *\nFROM (\n  SELECT\n    COUNT(*)\n  FROM customers\n  EXCEPT\n  SELECT\n    T1.id\n  FROM customers AS T1\n  JOIN orders AS T2\n    ON T1.id = T2.customer_id\n) AS q\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 33.232,
+      "execution_match": false,
+      "pred_error": null
+    },
+    {
+      "id": "pg_049",
+      "category": "filter",
+      "question": "Show the id, date and total of orders with a total above 1000.",
+      "gold_sql": "SELECT id, order_date, total FROM orders WHERE total > 1000;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  id,\n  order_date,\n  SUM(total)\nFROM orders\nWHERE\n  total > 1000\nGROUP BY\n  id,\n  order_date\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 29.164,
+      "execution_match": true,
+      "pred_error": null
+    },
+    {
+      "id": "pg_050",
+      "category": "filter",
+      "question": "Which customers from the West region signed up during 2024?",
+      "gold_sql": "SELECT name, email FROM customers WHERE region = 'West' AND created_at >= TIMESTAMPTZ '2024-01-01' AND created_at < TIMESTAMPTZ '2025-01-01';",
+      "status": "APPROVED",
+      "sql": "SELECT\n  COUNT(*)\nFROM customers\nWHERE\n  region = 'West' AND created_at LIKE '%2024%'\nGROUP BY\n  created_at\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 28.263,
+      "execution_match": false,
+      "pred_error": "SQLSTATE 42883: operator does not exist: timestamp with time zone ~~ unknown"
+    }
+  ]
+}

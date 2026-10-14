@@ -663,7 +663,7 @@ def run(args) -> dict:
         "mode":                mode,
         "device":              generator.device if generator else None,
         "dtype":               args.dtype if generator else None,
-        "prompt_style":        (os.getenv("PROMPT_STYLE") or "notebook") if generator else None,
+        "prompt_style":        (os.getenv("PROMPT_STYLE") or "chat") if generator else None,
         "generator_backend":   generator.backend if generator else None,
         "predictions_file":    str(Path(args.predictions_file).resolve()) if args.predictions_file else None,
         "select_only_checker": checker.label,
@@ -692,7 +692,7 @@ def parse_args(argv=None):
     p.add_argument("--max-new-tokens", type=int, default=256)
     p.add_argument("--prompt-style", choices=("notebook", "chat"), default=None,
                    help="generator prompt: NL2SQL.ipynb 'Rules' prompt or the training chat template "
-                        "(default: the service's PROMPT_STYLE, i.e. notebook)"),
+                        "(default: the service's PROMPT_STYLE, i.e. chat)"),
     p.add_argument("--predictions-file", default=None, help="score precomputed predictions (no model)")
     p.add_argument("--gold-as-pred", action="store_true", help="dry run: gold SQL as predictions (expect 100%% EX)")
     p.add_argument("--timeout", type=float, default=EXEC_TIMEOUT_S, help="per-query execution timeout (s)")

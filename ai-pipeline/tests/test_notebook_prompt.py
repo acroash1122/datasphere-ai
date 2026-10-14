@@ -19,7 +19,7 @@ DEMO = {
 
 @pytest.fixture
 def notebook_llm(monkeypatch):
-    monkeypatch.delenv("PROMPT_STYLE", raising=False)
+    monkeypatch.setenv("PROMPT_STYLE", "notebook")
 
     def _install(completion):
         tok, mdl = FakeTokenizer(completion), FakeModel()
@@ -30,13 +30,13 @@ def notebook_llm(monkeypatch):
 
 # ── Prompt ────────────────────────────────────────────────────────────────────
 
-def test_notebook_is_the_default_style(monkeypatch):
+def test_chat_is_the_default_style(monkeypatch):
     monkeypatch.delenv("PROMPT_STYLE", raising=False)
-    assert prompt_style() == "notebook"
-    monkeypatch.setenv("PROMPT_STYLE", "CHAT")
     assert prompt_style() == "chat"
-    monkeypatch.setenv("PROMPT_STYLE", "bogus")
+    monkeypatch.setenv("PROMPT_STYLE", "NOTEBOOK")
     assert prompt_style() == "notebook"
+    monkeypatch.setenv("PROMPT_STYLE", "bogus")
+    assert prompt_style() == "chat"
 
 
 def test_prompt_matches_notebook_layout():
