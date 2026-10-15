@@ -1,0 +1,17 @@
+# Minimal install for the test suites (ai-pipeline/tests + ai-training/tests), used by CI.
+# No model weights are ever loaded (tests/conftest.py blocks it), so transformers, peft,
+# accelerate and safetensors are not needed. torch is: model_loader.py and
+# nl2sql_service.py import it at module level. Install the CPU wheel first:
+#   pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cpu
+#   pip install -r ai-pipeline/requirements-test.txt
+# Versions match requirements.txt.
+
+fastapi==0.115.0
+pydantic==2.13.4
+python-dotenv==1.0.1
+httpx==0.28.1            # FastAPI TestClient
+langgraph==1.1.10
+sqlglot==30.22.0
+rapidfuzz==3.14.5
+psycopg[binary]==3.3.6   # ai-training pg tests against datasphere_demo
+pytest==9.1.1

@@ -1,0 +1,3 @@
+# Frozen evaluation sets: byte-exact on every OS (their sha256 is checked by tests)
+ai-training/data/processed/*.jsonl -text
+ai-training/data/processed/*.sha256 -text
