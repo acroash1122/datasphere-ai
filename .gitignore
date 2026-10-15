@@ -42,3 +42,8 @@ ai-training/reports/*.raw.json
 Thumbs.db
 .vscode/
 .idea/
+ai-training/data/processed/train_v2.jsonl
+ai-training/data/processed/valid_v2.jsonl
+ai-training/data/processed/pg_train.jsonl
+ai-training/runs/
+*.zip

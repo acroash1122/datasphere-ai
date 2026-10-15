@@ -1,0 +1,21 @@
+# DataSphere retrain kit (plan step 2.6) - Google Colab GPU runtime.
+# Colab already ships a CUDA build of torch; do not reinstall it.
+#   pip install -r ai-training/requirements-train.txt
+# Versions of the first run (NL2SQL.ipynb, checkpoint-875): transformers 5.x, trl 1.4, peft 0.19.1.
+
+transformers>=4.46        # eval_strategy name; train_lora.py also handles the old evaluation_strategy
+trl>=0.20                 # conversational prompt/completion + completion_only_loss (falls back to messages)
+peft>=0.13
+datasets>=3.0
+accelerate>=1.0
+bitsandbytes>=0.46.1      # 4-bit NF4 + paged_adamw_8bit (GPU only)
+sentencepiece
+matplotlib                # loss_curve.png
+
+# Prediction step (train_lora.py --predict runs ai-pipeline/nl2sql_service + sql_repair)
+sqlglot==30.22.0          # same version the validator / evaluator were tested with
+tqdm
+
+# Local data preparation only (not needed on Colab):
+#   split_validation.py      stdlib only
+#   make_pg_training_data.py sqlglot, rapidfuzz, psycopg[binary] + the demo DB (use ai-pipeline/venv)
