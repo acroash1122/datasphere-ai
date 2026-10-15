@@ -326,6 +326,25 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL    ON TABLES    FROM datasp
 ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL    ON SEQUENCES FROM datasphere_ro;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT  SELECT ON TABLES    TO   datasphere_ro;
 
+-- Second lock behind the validator's function allowlist: server-administration and
+-- string-SQL functions that PostgreSQL grants to PUBLIC by default. pg_catalog is per
+-- database, so this only affects datasphere_demo; superusers are unaffected.
+DO $$
+DECLARE fn regprocedure;
+BEGIN
+  FOR fn IN
+    SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'pg_catalog'
+      AND (p.proname IN ('pg_cancel_backend', 'pg_terminate_backend', 'pg_notify', 'ts_stat',
+                         'ts_rewrite', 'txid_current', 'pg_current_xact_id', 'set_config',
+                         'pg_log_backend_memory_contexts')
+           OR p.proname LIKE 'pg\_advisory%' OR p.proname LIKE 'pg\_try\_advisory%'
+           OR p.proname LIKE '%xml%')
+  LOOP
+    EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', fn);
+  END LOOP;
+END $$;
+
 COMMIT;
 
 ANALYZE customers;

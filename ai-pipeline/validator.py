@@ -73,6 +73,37 @@ DENY_PREFIXES = (
     "pg_start_backup", "pg_stop_backup", "pg_stat_reset", "pg_wal_replay_",
 )
 
+# Whole groups of server-administration / introspection functions, matched by name.
+# pg_* covers backend signalling, advisory locks, file access, stats and replication;
+# the *_xml* / ts_stat / ts_rewrite family runs SQL passed in as a string, which the
+# validator cannot inspect.
+DENY_NAME_PATTERN = re.compile(
+    r"^(?:pg_|txid_|.*xml|ts_stat$|ts_rewrite$|current_setting$|(?:current_)?version$|inet_(?:server|client)_)"
+)
+
+# Functions sqlglot does not model (they parse as Anonymous) that are allowed. Every
+# other unrecognised function is FIXABLE: the generator retries, nothing executes.
+# Standard functions sqlglot does model (SUM, DATE_TRUNC, LOWER, ...) never reach this list.
+SAFE_ANONYMOUS_FUNCS = frozenset({
+    "age", "date_part", "date_bin", "make_date", "make_time", "make_timestamp", "make_timestamptz",
+    "make_interval", "justify_days", "justify_hours", "justify_interval", "isfinite",
+    "to_char", "to_date", "to_timestamp", "to_number", "now", "current_date", "clock_timestamp",
+    "initcap", "split_part", "btrim", "ltrim", "rtrim", "lpad", "rpad", "translate", "strpos",
+    "position", "left", "right", "length", "char_length", "character_length", "octet_length",
+    "concat", "concat_ws", "replace", "reverse", "repeat", "starts_with", "regexp_replace",
+    "regexp_matches", "regexp_match", "regexp_count", "regexp_substr", "string_to_array",
+    "array_to_string", "array_length", "cardinality", "unnest", "array_agg", "string_agg",
+    "json_agg", "jsonb_agg", "json_build_object", "jsonb_build_object", "to_json", "to_jsonb",
+    "round", "trunc", "abs", "ceil", "ceiling", "floor", "sign", "sqrt", "cbrt", "power", "exp",
+    "ln", "log", "log10", "mod", "div", "gcd", "lcm", "width_bucket", "pi", "degrees", "radians",
+    "greatest", "least", "nullif", "coalesce", "num_nulls", "num_nonnulls",
+    "stddev", "stddev_pop", "stddev_samp", "variance", "var_pop", "var_samp", "corr",
+    "covar_pop", "covar_samp", "regr_slope", "regr_intercept", "regr_r2", "bool_and", "bool_or",
+    "every", "mode", "percentile_cont", "percentile_disc", "generate_series",
+    "row_number", "rank", "dense_rank", "percent_rank", "cume_dist", "ntile",
+    "lag", "lead", "first_value", "last_value", "nth_value",
+})
+
 # Functions that only exist in SQLite (Spider-trained output). Their presence triggers
 # a SQLite -> PostgreSQL transpile; any that survive the transpile are FIXABLE.
 SQLITE_ONLY_FUNCS = frozenset({
@@ -273,7 +304,7 @@ def _safety_error(tree):
             return "Row-locking clause (FOR UPDATE / FOR SHARE) is not allowed"
         if isinstance(node, exp.Func):
             for name in _func_names(node):
-                if name in DENY_FUNCS or name.startswith(DENY_PREFIXES):
+                if name in DENY_FUNCS or name.startswith(DENY_PREFIXES) or DENY_NAME_PATTERN.match(name):
                     return f"Function not allowed: {name}"
     return None
 
@@ -298,6 +329,10 @@ def _single_query(stmts, trace):
 # ── Dialect checks (FIXABLE) ─────────────────────────────
 def _dialect_errors(tree):
     errors = []
+    for func in tree.find_all(exp.Anonymous, exp.AnonymousAggFunc):
+        name = next(iter(_func_names(func) - {func.sql_name().lower()}), func.sql_name().lower())
+        if name not in SAFE_ANONYMOUS_FUNCS and name not in SQLITE_ONLY_FUNCS:
+            errors.append(f"Function '{name}' is not on the list of allowed analytical functions")
     for func in tree.find_all(exp.Func):
         bad = _func_names(func) & SQLITE_ONLY_FUNCS
         if bad:

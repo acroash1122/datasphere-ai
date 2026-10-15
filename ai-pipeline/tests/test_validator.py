@@ -280,8 +280,6 @@ VALID_QUERIES = [
     # a comment containing a scary word, and a string literal that looks like SQL
     "-- drop table orders\nSELECT COUNT(*) FROM orders",
     "SELECT 'x; DROP TABLE orders' AS note FROM orders",
-    # current_setting is read-only and allowed
-    "SELECT current_setting('TimeZone')",
     # parenthesised query and trailing semicolon
     "(SELECT total FROM orders)",
     "SELECT total FROM orders;",
@@ -502,3 +500,34 @@ def test_result_shape_is_stable():
         result = validate_sql(sql, DEMO_SCHEMA)
         assert set(result) == {"status", "sql", "errors", "trace"}
         assert isinstance(result["errors"], list) and isinstance(result["trace"], list)
+
+
+# Server-introspection functions and functions that run SQL passed as a string are
+# blocked by name; functions sqlglot does not know are FIXABLE unless allow-listed.
+@pytest.mark.parametrize("sql", [
+    "SELECT current_setting('TimeZone')",
+    "SELECT version()",
+    "SELECT txid_current()",
+    "SELECT pg_backend_pid()",
+    "SELECT * FROM ts_stat('SELECT 1')",
+    "SELECT table_to_xmlschema('orders', true, true, '')",
+    "SELECT database_to_xml_and_xmlschema(true, true, '')",
+    "SELECT inet_server_addr()",
+])
+def test_introspection_and_string_sql_functions_are_blocked(sql):
+    assert validate_sql(sql, DEMO_SCHEMA)["status"] == "BLOCKED"
+
+
+def test_unknown_function_is_fixable_not_executed():
+    r = validate_sql("SELECT made_up_fn(total) FROM orders", DEMO_SCHEMA)
+    assert r["status"] == "FIXABLE" and "allowed analytical functions" in r["errors"][0]
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT date_part('month', order_date) AS m, SUM(total) FROM orders GROUP BY 1",
+    "SELECT to_char(order_date, 'YYYY-MM') AS m, COUNT(*) FROM orders GROUP BY 1",
+    "SELECT name, age(now(), created_at) FROM customers",
+    "SELECT split_part(name, ' ', 1) FROM customers",
+])
+def test_allowlisted_postgres_functions_are_approved(sql):
+    assert validate_sql(sql, DEMO_SCHEMA)["status"] == "APPROVED"
