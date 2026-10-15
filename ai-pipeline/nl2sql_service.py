@@ -332,6 +332,6 @@ def generate_sql(question: str, schema_json: Union[dict, str],
     sql = clean_sql(_cut_continuation(raw) if style == "notebook" else raw)
     repairs = []
     if len(_split_statements(sql)) == 1:        # never touch stacked text meant for the validator
-        sql, repairs = repair_sql(sql)
+        sql, repairs = repair_sql(sql, schema_json if isinstance(schema_json, dict) else None)
     return {"sql": sql, "latency_ms": latency_ms, "raw": raw,
             "prompt_style": style, "repairs": repairs}

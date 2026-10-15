@@ -100,10 +100,103 @@ def _repair_regex(sql: str):
     return " ".join(text.split()).replace(" ;", ";"), repairs
 
 
-def repair_sql(sql: str) -> tuple:
+# ── Schema-aware literal repairs ──────────────────────────────────────────────
+# The model learned SQLite habits from Spider. Measured on pg_test, these made
+# whole questions FAIL after 3 attempts because the model repeats them on retry:
+#   status = "completed"          double quotes = an identifier in PostgreSQL
+#   created_at LIKE '2024%'       LIKE on a date/timestamp has no operator
+#   status = 'Cancelled'          the data says 'cancelled'
+# Each fix needs the schema to be sure the target really is a value / a date /
+# a text column, so they only run when one is given.
+
+_COMPARISONS = (exp.EQ, exp.NEQ, exp.Like, exp.ILike, exp.In, exp.GT, exp.GTE, exp.LT, exp.LTE)
+_TEXT_TYPE = re.compile(r"char|text|citext|name|uuid|enum", re.IGNORECASE)
+_DATE_TYPE = re.compile(r"date|time", re.IGNORECASE)
+
+
+def _flat_schema(schema) -> dict:
+    """{table_lower: {column_lower: type}} from either schema shape."""
+    from validator import schema_for_validator
+    return {t.lower(): {c.lower(): str(ty).lower() for c, ty in cols.items()}
+            for t, cols in schema_for_validator(schema).items()}
+
+
+def _column_type(col: exp.Column, select: exp.Select, schema: dict):
+    """Type of a column reference, resolving table aliases; None when unknown/ambiguous."""
+    name = col.name.lower()
+    aliases = {}
+    for table in select.find_all(exp.Table):
+        aliases[(table.alias_or_name or table.name).lower()] = table.name.lower()
+    if col.table:
+        return schema.get(aliases.get(col.table.lower(), col.table.lower()), {}).get(name)
+    types = {schema[t][name] for t in set(aliases.values()) if name in schema.get(t, {})}
+    return types.pop() if len(types) == 1 else None
+
+
+def _is_known_column(name: str, select: exp.Select, schema: dict) -> bool:
+    lowered = name.lower()
+    if any(lowered in cols for cols in schema.values()):
+        return True
+    return any(p.alias and p.alias.lower() == lowered for p in select.expressions)
+
+
+def _repair_literals(tree: exp.Expression, schema: dict) -> list:
+    repairs = []
+    for cmp in list(tree.find_all(*_COMPARISONS)):
+        select = cmp.find_ancestor(exp.Select)
+        if select is None:
+            continue
+        left = cmp.this
+        rights = cmp.expressions if isinstance(cmp, exp.In) else [cmp.expression]
+
+        # 1. "value" (an identifier that names no column) next to a real column -> 'value'
+        if isinstance(left, exp.Column) and _column_type(left, select, schema):
+            for right in rights:
+                if (isinstance(right, exp.Column) and not right.table
+                        and right.this.args.get("quoted") and not _is_known_column(right.name, select, schema)):
+                    right.replace(exp.Literal.string(right.name))
+                    repairs.append(f"\"{right.name}\" is a value, not a column: quoted as '{right.name}'")
+
+        rights = cmp.expressions if isinstance(cmp, exp.In) else [cmp.expression]
+        col_type = _column_type(left, select, schema) if isinstance(left, exp.Column) else None
+        if not col_type:
+            continue
+
+        # 2. date/timestamp LIKE '2024%' -> CAST(col AS TEXT) LIKE '2024%'
+        if isinstance(cmp, (exp.Like, exp.ILike)) and _DATE_TYPE.search(col_type):
+            left.replace(exp.Cast(this=left.copy(), to=exp.DataType.build("text")))
+            repairs.append(f"LIKE on {col_type} column {left.sql(dialect='postgres')}: compared as text")
+            continue
+
+        # 3. text = 'Cancelled' -> LOWER(text) = 'cancelled' (only when the literal has capitals)
+        if isinstance(cmp, (exp.EQ, exp.NEQ, exp.In)) and _TEXT_TYPE.search(col_type):
+            literals = [r for r in rights if isinstance(r, exp.Literal) and r.is_string]
+            if literals and len(literals) == len(rights) and any(l.this != l.this.lower() for l in literals):
+                for lit in literals:
+                    lit.replace(exp.Literal.string(lit.this.lower()))
+                left.replace(exp.Lower(this=left.copy()))
+                repairs.append(f"case-insensitive match on {left.sql(dialect='postgres')}")
+    return repairs
+
+
+def repair_literals(sql: str, schema) -> tuple:
+    """Returns (sql, repairs); `sql` unchanged when nothing applied or it doesn't parse."""
+    flat = _flat_schema(schema) if schema else {}
+    if not sql or not flat:
+        return sql, []
+    try:
+        tree = sqlglot.parse_one(sql, read="postgres")
+    except (ParseError, sqlglot.errors.TokenError, ValueError):
+        return sql, []
+    repairs = _repair_literals(tree, flat)
+    return (tree.sql(dialect="postgres"), repairs) if repairs else (sql, [])
+
+
+def repair_sql(sql: str, schema=None) -> tuple:
     """
     Returns (sql, repairs). `sql` is unchanged when nothing needed repairing, so the
     validator still sees the model's own text (and its SQLite-dialect hints).
+    `schema` (either shape) enables the literal repairs above.
     """
     if not sql or not sql.strip():
         return sql, []
@@ -111,6 +204,10 @@ def repair_sql(sql: str) -> tuple:
         fixed, repairs = _repair_tree(sql)
     except (ParseError, sqlglot.errors.TokenError, ValueError):
         fixed, repairs = _repair_regex(sql)
-    if not fixed:
+    fixed = fixed or sql
+    if schema:
+        fixed, literal_repairs = repair_literals(fixed, schema)
+        repairs = repairs + literal_repairs
+    if not repairs:
         return sql, []
     return fixed, repairs
