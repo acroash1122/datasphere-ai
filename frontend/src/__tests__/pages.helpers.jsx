@@ -30,12 +30,13 @@ export function LocationProbe() {
 }
 
 // Whole app (routes + guards + sidebar) at `path`
-export function renderApp(path) {
+export function renderApp(path, extra = null) {
   return render(
     <MemoryRouter initialEntries={[path]} future={ROUTER_FUTURE}>
       <AuthProvider>
         <App />
         <LocationProbe />
+        {extra}
       </AuthProvider>
     </MemoryRouter>,
   );

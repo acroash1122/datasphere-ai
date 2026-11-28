@@ -19,6 +19,7 @@ const {
   DEMO, resetData, createWorkspace, createUser, authHeader, createConnection, closeAll,
 } = require('./helpers/fixtures');
 const { approvedResponse } = require('./helpers/pipeline');
+const { SavedInsight } = require('../src/models');
 
 const SCRATCH_DB = `datasphere_propagation_${process.pid}`;
 const REVENUE_SQL = 'SELECT region, SUM(total) AS revenue FROM shop_orders GROUP BY region ORDER BY region LIMIT 1000';
@@ -36,13 +37,20 @@ async function pgAdmin(sql) {
   try { await client.query(sql); } finally { await client.end(); }
 }
 
-let editor, viewer, conn;
+let ws, editor, viewer, conn;
 const ask = (sql, question = 'revenue by region') => {
   aiPipeline.callAIPipeline.mockResolvedValueOnce(approvedResponse(sql));
   return request(app).post('/api/ask').set(authHeader(editor)).send({ question, connection_id: conn.id });
 };
-const rerun = (traceId, user = viewer) =>
-  request(app).post(`/api/queries/${traceId}/rerun`).set(authHeader(user)).send({});
+// A Viewer re-runs what an Editor pinned (Viewers may only re-run pinned traces)
+const pin = (traceId) => SavedInsight.findOrCreate({
+  where: { trace_id: traceId, workspace_id: ws.id },
+  defaults: { created_by: editor.id, connection_id: conn.id, title: 'pinned', chart_config: { type: 'table' } },
+});
+const rerun = async (traceId, user = viewer) => {
+  await pin(traceId);
+  return request(app).post(`/api/queries/${traceId}/rerun`).set(authHeader(user)).send({});
+};
 const asObject = (result) => Object.fromEntries(result.rows.map(([k, v]) => [k, v]));
 const cachedColumns = async (table) => {
   const res = await request(app).get(`/api/connections/${conn.id}/schema`).set(authHeader(editor));
@@ -62,7 +70,7 @@ beforeAll(async () => {
   `);
 
   await resetData();
-  const ws = await createWorkspace('Propagation Workspace');
+  ws = await createWorkspace('Propagation Workspace');
   const admin2 = await createUser({ role: 'ROLE_ADMIN', workspace: ws });
   editor = await createUser({ role: 'ROLE_EDITOR', workspace: ws });
   viewer = await createUser({ role: 'ROLE_VIEWER', workspace: ws });

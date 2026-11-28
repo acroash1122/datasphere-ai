@@ -5,13 +5,16 @@
  *   mapExecError(err) → { sqlstate, message, severity, suggest_refresh }
  *
  *   57014           statement timeout   → "Query took over 30 s, ..."        WARN
+ *   (no SQLSTATE)   pg query_timeout    → same message                        WARN
  *   25006           write in READ ONLY  → "Blocked for safety"                SECURITY
  *   42P01 / 42703   unknown table / col → "Schema may have changed — ..."    WARN (+ suggest_refresh)
  *   class 08 / net  cannot reach the DB → generic connection message          ERROR
  *   anything else                       → generic message                     WARN
  *
  * The user-facing message never contains PostgreSQL's own text (it can name
- * internal objects); the audit payload may keep a trimmed copy for admins.
+ * internal objects); the audit payload keeps a trimmed copy for admins with
+ * quoted VALUES removed (auditDetail) — 'invalid input syntax for type
+ * integer: "<value>"' would otherwise copy row data into the audit log.
  */
 const SQLSTATE_RE = /^[0-9A-Z]{5}$/;
 
@@ -30,7 +33,9 @@ function mapExecError(err) {
   const code = err && err.code;
   const sqlstate = isSqlState(code) ? code : null;
 
-  if (sqlstate === '57014') {
+  // 57014 = statement_timeout on the server; 'Query read timeout' = pg's
+  // client-side query_timeout backstop (poolRegistry.js), no SQLSTATE
+  if (sqlstate === '57014' || (!sqlstate && /^Query read timeout$/i.test(err?.message || ''))) {
     return { sqlstate, message: MESSAGES.TIMEOUT, severity: 'WARN', suggest_refresh: false };
   }
   if (sqlstate === '25006') {
@@ -52,9 +57,20 @@ function mapExecError(err) {
   return { sqlstate, message: MESSAGES.GENERIC, severity: 'WARN', suggest_refresh: false };
 }
 
-// A short, secret-free copy of the driver message for the audit payload
+// Quoted values in driver messages: '...: "<value>"' (invalid input syntax,
+// out of range, invalid enum value...) and any '<single-quoted literal>'.
+// Identifiers such as relation "orders" (no colon before them) are kept.
+const COLON_QUOTED_RE  = /:\s*"(?:[^"]|"")*"/g;
+const SINGLE_QUOTED_RE = /'(?:[^']|'')*'/g;
+const KEY_VALUE_RE     = /\)=\((?:[^()]|\([^()]*\))*\)/g;     // Key (col)=(value)
+
+// A short, secret- and value-free copy of the driver message for the audit payload
 function auditDetail(err) {
-  const msg = String(err?.message || '').slice(0, 300);
+  const msg = String(err?.message || '')
+    .replace(COLON_QUOTED_RE, ': "[value]"')
+    .replace(SINGLE_QUOTED_RE, "'[value]'")
+    .replace(KEY_VALUE_RE, ')=([value])')
+    .slice(0, 300);
   return msg || null;
 }
 

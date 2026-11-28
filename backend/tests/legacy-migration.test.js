@@ -2,13 +2,19 @@
  * Migration 0007 on a database created by an earlier DataSphere iteration:
  * users.full_name, users.role as enum_users_role, duplicate UNIQUE(email)
  * constraints. The real datasphere_system DB had exactly this shape.
+ * Plus 0008: stored emails lower-cased unless that would collide.
  */
 const { Client }    = require('pg');
 const { Sequelize } = require('sequelize');
 const { createMigrator } = require('../src/migrator');
 
 const env     = process.env;
-const DB_NAME = `datasphere_legacy_${process.pid}`;
+const DB_NAME = `datasphere_legacy_test_${require('crypto').randomUUID().replace(/-/g, '')}`;
+let created = false;
+const resourceEvent = action => {
+  if (env.DATASPHERE_EVIDENCE_DIR) require('fs').appendFileSync(require('path').join(env.DATASPHERE_EVIDENCE_DIR, 'resource-events.jsonl'),
+    JSON.stringify({ at: new Date().toISOString(), action, database: DB_NAME }) + '\n');
+};
 
 const adminClient = (database = 'postgres') => new Client({
   host: env.SYSTEM_DB_HOST, port: Number(env.SYSTEM_DB_PORT),
@@ -41,8 +47,9 @@ const q = async sql => (await sequelize.query(sql))[0];
 beforeAll(async () => {
   const admin = adminClient();
   await admin.connect();
-  await admin.query(`DROP DATABASE IF EXISTS ${DB_NAME}`);
   await admin.query(`CREATE DATABASE ${DB_NAME}`);
+  created = true;
+  resourceEvent('created');
   await admin.end();
 
   const legacy = adminClient(DB_NAME);
@@ -56,10 +63,12 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await sequelize.close();
+  if (sequelize) await sequelize.close();
+  if (!created) return;
   const admin = adminClient();
   await admin.connect();
   await admin.query(`DROP DATABASE IF EXISTS ${DB_NAME}`);
+  resourceEvent('dropped');
   await admin.end();
 });
 
@@ -99,6 +108,27 @@ test('0007 down restores the legacy shape and up converts it again', async () =>
 
   await migrator.up();
   expect((await roleByEmail())['mgr@x.com']).toBe('ROLE_EDITOR');
+});
+
+test('0008 lower-cases emails, skips collisions, is idempotent; down() is a no-op', async () => {
+  const m0008 = require('../src/migrations/0008-lowercase-emails');
+  const ctx = { context: { sequelize } };
+  await q(`INSERT INTO users (id, name, email, password_hash, role, workspace_id, created_at, updated_at)
+           SELECT gen_random_uuid(), 'x', v.e, 'h', u.role, u.workspace_id, now(), now()
+           FROM (SELECT role, workspace_id FROM users LIMIT 1) u,
+                (VALUES ('Mixed.Case+Tag@Gmail.COM'), ('Dup@X.com'), ('dup@x.com')) v(e)`);
+
+  expect(await m0008.up(ctx)).toEqual({ changed: 1, skipped: 1 });
+  const emails = (await q('SELECT email FROM users ORDER BY email')).map(r => r.email);
+  expect(emails).toContain('mixed.case+tag@gmail.com');           // dots and +tag kept
+  expect(emails).toEqual(expect.arrayContaining(['Dup@X.com', 'dup@x.com']));   // collision left alone
+
+  expect(await m0008.up(ctx)).toEqual({ changed: 0, skipped: 1 });   // idempotent
+  await expect(m0008.down(ctx)).resolves.toBeUndefined();
+  expect((await q(`SELECT count(*)::int AS n FROM users WHERE email = 'mixed.case+tag@gmail.com'`))[0].n).toBe(1);
+
+  const applied = (await q('SELECT name FROM "SequelizeMeta"')).map(r => r.name);
+  expect(applied).toContain('0008-lowercase-emails');
 });
 
 test('0007 is a no-op on a database created by 0001', async () => {

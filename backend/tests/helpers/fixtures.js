@@ -31,6 +31,7 @@ const unique = (prefix) => `${prefix}-${Date.now().toString(36)}-${++counter}`;
 // (The test role owns the table, which is exactly why production should run
 // the app as a role that does NOT own audit_events.)
 async function resetData() {
+  await require('../setup/assertDisposable')(sequelize);
   await sequelize.transaction(async (transaction) => {
     const q = (sql) => sequelize.query(sql, { transaction });
     await q('ALTER TABLE "audit_events" DISABLE TRIGGER "audit_no_truncate"');

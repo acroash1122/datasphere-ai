@@ -1,0 +1,12 @@
+{
+  "status": "NOT RUN",
+  "scope": "Real-Qwen baseline versus hybrid evaluation",
+  "blocker": "Available RAM is below the budget for a second approximately 3 GiB local Qwen process. The existing user-owned AI service was not restarted or modified.",
+  "free_memory_gib": 0.96,
+  "total_memory_gib": 7.65,
+  "measured_at": "2026-10-21T20:26:19.678Z",
+  "existing_service_health": {
+    "reachable": false
+  },
+  "evaluation_model_calls": 0
+}

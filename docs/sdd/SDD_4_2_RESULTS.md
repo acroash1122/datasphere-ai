@@ -231,6 +231,14 @@ Three configurations were measured with checkpoint-875 on the CPU laptop:
 
 #### Results
 
+The separate direct-generation baseline was completed on 15 October 2026 on all 50
+PostgreSQL questions (`ai-training/reports/eval_checkpoint-875_pg.json`). It uses
+checkpoint-875, the chat prompt, CPU bfloat16, and the full schema, without the pipeline's
+linking/pruning/correction loop. It measured 100% parseable SQL, 100% SELECT-only,
+46% execution accuracy, 10% normalized exact match, and 35.756 s mean generation latency.
+All 50 gold queries executed; 17 predictions failed execution. These results must be
+reported separately from end-to-end pipeline approval and execution accuracy below.
+
 *Table 4.y: Full-pipeline evaluation on pg_test (50 questions, checkpoint-875, CPU,
 external fallback off)*
 
@@ -307,33 +315,58 @@ Two of the approved queries (pg_023, pg_034) failed at execution with SQLSTATE 4
 The validator checks safety, syntax and schema references; it does not check GROUP BY
 semantics, so such errors are caught by PostgreSQL and reported to the user.
 
-After this measurement, schema-aware literal repairs were added to the generator's
-post-processing (double-quoted values become single-quoted strings when they name no
-column, and text comparisons are made case-insensitive), aimed at pg_013, pg_045 and
-pg_050. Their effect has not yet been measured, and the 68% figure does not include them.
+After that measurement, schema-aware literal repairs were added to post-processing.
+A real 50-question rerun on 16 October 2026 measured 72% EX (36/50), 98% approved
+(49/50), 3/4 FIXABLE recovered (75%), one FAILED, zero external inference calls, and
+40.77 s mean latency on CPU. Its report is
+`pipeline_checkpoint-875_chat_pg_literal_repairs.json`. The completed-orders revenue
+and cancelled-order count became correct; returning `*` still made pg_050 wrong.
+The remaining FAILED question, pg_040, invented a `months` table. This run predates
+the subsequent planner-based time-bucket repair and schema reminders on retries;
+focused measurements of those changes must be identified as subset results.
+
+The subsequent final evaluation ran the complete unchanged 50-question set again,
+using cached model files and external fallback off. It finished on 17 October in
+Karachi (16 October UTC), with the time-bucket repair and retry reminders in place:
+
+| Final full-pipeline metric | Measured value |
+|---|---:|
+| Execution accuracy | 74% (37/50) |
+| Validator approval | 100% (50/50) |
+| FIXABLE → APPROVED within three local attempts | 4/4 (100%); the 80% gate passes |
+| External inference calls per 100 questions | 0 |
+| Mean end-to-end CPU latency | 41.43 s |
+| Approved queries that fail database execution | 3 |
+
+Source: `pipeline_checkpoint-875_chat_pg_final.json`. The three execution failures are
+pg_023 and pg_034 (SQLSTATE 42803, grouping semantics) and pg_040 (22P02, invalid
+GENERATE_SERIES arguments). Ten further queries return results different from gold.
+The monthly revenue question now matches gold. Validator recovery does not establish
+answer correctness or database type correctness. The 8-question focused regression
+is retained separately and is not substituted for this full-set result.
 
 #### Metrics requested in the original Section 4.2.6
 
 | Metric | Value | Note |
 |---|---|---|
-| Execution Accuracy (pg_test, full pipeline) | 68% | Table 4.y |
-| Valid-SQL rate (approved by the validator) | 94% | 47 of 50; the other 3 were FIXABLE after 3 attempts |
+| Execution Accuracy (pg_test, full pipeline) | 74% | Final full 50-question report; earlier configurations in Table 4.y |
+| Approved by the validator (distinct from parseable-SQL rate) | 100% | 50 of 50 approved; 3 still failed database execution |
 | SELECT-only rate | 100% | No generated query on pg_test was BLOCKED |
 | Unsafe query block rate | 100% | 30 of 30 destructive set; 45 of 45 further statements |
 | Schema match rate | Not measured separately | Unknown tables and columns are FIXABLE and counted in the valid-SQL rate |
 | Exact Match | Not reported for the pipeline | EX is the primary metric; exact string match penalises correct alternative SQL |
-| Average inference time | 15 to 37 s per question on CPU (median 15.0 to 26.7 s) | Depends on machine load; see finding 3 |
+| Average full-pipeline latency | 41.43 s per question on CPU in the final run | Shared-machine load and corrections affect timings; this does not meet the optional sub-10-second CPU target |
 | External API calls per 100 questions | 0 | All runs |
 
-### 4.2.6 Pending Evaluation Work
+### 4.2.6 Evaluation Work Status
 
 | Item | Status |
 |---|---|
-| Spider test set (`test.jsonl`, 1,034 questions) with checkpoint-875 | Not run yet. It needs a GPU; on the CPU laptop it would take many hours. The command and the scoring code are ready (`evaluate_model.py --dataset spider`). |
+| Spider test set (`test.jsonl`, 1,034 questions) with checkpoint-875 | Not run yet. A GPU is recommended; the CPU run would take many hours. The command and scoring code are ready (`evaluate_model.py --dataset spider`). |
 | checkpoint-200 versus checkpoint-875 on pg_test | Not run: checkpoint-200 is not on the development machine. Its selection would also rest on the leaked evaluation curve (4.2.1). |
 | Retraining with a leak-free validation split and early stopping | Prepared, not run. A 5% validation split stratified by database has been carved from the training data (`split_validation.py`); the retraining runs on Google Colab and the best checkpoint will be evaluated with the same scripts. |
-| Re-measurement after the literal repairs | Not run yet. |
-| Correction-loop target (80% of FIXABLE corrected) | Not met: 67% (6 of 9). |
+| Re-measurement after the literal repairs | Completed 16 October: 72% EX, 98% approved, 75% recovery on all 50 questions. |
+| Correction-loop target (80% of FIXABLE corrected) | Met by the final full-set run: 4/4 (100%) reach APPROVED within three attempts; execution correctness is measured separately (74% EX). |
 | CPU latency below 10 s (quantised GGUF model) | Optional, not started. |
 
 ### 4.2.7 Graphs and Screenshots

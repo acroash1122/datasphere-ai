@@ -1,0 +1,16 @@
+{
+  "started_at": "2026-10-21T21:58:58.631Z",
+  "real_model": true,
+  "synthetic_schema": true,
+  "sql_execution": false,
+  "total_ram_gib": 7.65,
+  "free_ram_gib": 0.99,
+  "health": {
+    "model_loaded": true,
+    "device": "cpu",
+    "dtype": "bfloat16",
+    "startup_load_seconds": 33.93
+  },
+  "outcome": "TIMEOUT",
+  "elapsed_ms": 190192
+}

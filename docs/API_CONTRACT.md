@@ -29,6 +29,8 @@ codebase. If you change a shape here, change every consumer.
 | `audit:view` | ✔ | | |
 
 Role names stay `ROLE_ADMIN`, `ROLE_EDITOR`, `ROLE_VIEWER`.
+Display names are Administrator, **Analyst** (`ROLE_EDITOR`), and Viewer. Labels are
+presentation only; permissions, role assignments and JWT identifiers are unchanged.
 
 ## 2. System DB tables (new / changed)
 
@@ -52,6 +54,9 @@ A `VALIDATED` event's payload is `{ status, sql, errors, trace, attempt }`. **Re
 
 ## 3. Node REST API (all JSON; errors are `{ "error": "message" }`)
 
+`/api/ask` errors also mirror `error` into `message` so chat cards can display failures
+from authentication, ownership, validation and service middleware consistently.
+
 ### Auth
 - `POST /api/auth/register` `{name,email,password}` → `201 {token, user}`. Creates workspace `"<name>'s Workspace"`, user = Admin.
 - `POST /api/auth/login` `{email,password}` → `200 {token, user}`.
@@ -60,6 +65,16 @@ A `VALIDATED` event's payload is `{ status, sql, errors, trace, attempt }`. **Re
 
 ### Users (`users:manage`, workspace-scoped)
 Unchanged shapes; every query filters `workspace_id = req.user.workspaceId`; created users join the admin's workspace. Cannot remove/demote the last Admin of a workspace.
+
+### Email invitations
+
+See [EMAIL_INVITATIONS.md](EMAIL_INVITATIONS.md) for migration 0010, SMTP setup,
+lifecycle/security and exact API shapes. Admin-only `/api/invitations` lists/creates
+workspace invitations and `/:id/resend` / `/:id/revoke` manage them. Public POST
+`/api/auth/invitations/inspect` and `/accept` validate/consume a token from a request
+body. Acceptance creates the existing User in the stored workspace/role and returns
+the normal JWT/user session. No account exists before acceptance. Email status SENT
+means SMTP acceptance, not inbox delivery. Only token hashes are persisted.
 
 ### Connections
 - `GET /api/connections` (`connections:view`) → `{connections:[{id, connection_name, db_type, host, port, database_name, db_username, ssl, status, privilege_warning, last_synced_at, created_at}]}` (never passwords).
@@ -71,6 +86,11 @@ Unchanged shapes; every query filters `workspace_id = req.user.workspaceId`; cre
 - Every `:connectionId` route uses `loadConnection` → `404 {error:'Connection not found'}` across workspaces or when soft-deleted.
 
 ### Ask / execute
+- An explicit write request can return `BLOCKED` before SQL generation, with `sql: null`,
+  no attempts, and `INTENT`/`BLOCKED` stages. Analytical references to deleted records
+  remain valid input. SQL generated for every other request still needs AST validation.
+- If the initial QUESTION audit insert fails, `/api/ask` returns `503`, `status: ERROR`,
+  a trace ID and an explanatory message; neither inference nor execution starts.
 - `POST /api/ask` (`query:ask`) `{question, connection_id}` → `200`:
 ```json
 {
@@ -105,6 +125,18 @@ Unchanged shapes; every query filters `workspace_id = req.user.workspaceId`; cre
 - `GET /api/audit/trace/:traceId` → `{events}` ordered by `id ASC`.
 - `GET /api/audit/export.csv?...same filters` → `text/csv` attachment.
 
+### Persistent conversations
+
+See [CHAT_HISTORY.md](CHAT_HISTORY.md) for the conversation API, two new system tables,
+owner/workspace authorization and versioned database-neutral response format.
+`POST /api/ask` optionally accepts `conversation_id` and `client_request_id` (UUID),
+returning `conversation_id`, `turn_id`, `history_saved` for persisted turns. The frontend
+uses these fields for every new chat. Connection `db_type` is copied server-side;
+query execution currently accepts PostgreSQL only. Opening history never reruns queries.
+Unpinned conversation-linked traces require ownership for rerun/pinning; explicit
+saved insights retain workspace sharing. Existing non-conversation traces retain their
+original workspace access. Audit payloads still never contain result rows.
+
 ## 4. FastAPI AI service
 
 - `GET /health` → `{status:'ok', model_loaded, device:'cuda'|'cpu', llm_fallback:'off'|'on', model_backend}`
@@ -126,7 +158,20 @@ Unchanged shapes; every query filters `workspace_id = req.user.workspaceId`; cre
 ```
 - `schema_json` is the cached backend shape: `{tables:[{name, columns:[{name,type,nullable,is_primary_key,is_foreign_key,references_table,references_column}]}]}`.
 - Default pipeline makes **zero** external calls: schema linker (intent) → FK join planner → Qwen (chat template) → sqlglot validator → corrector loop (max 3 attempts total). `LLM_FALLBACK=on` enables an optional external LLM only after 3 failed local attempts (cached, capped by `LLM_DAILY_CAP`, counted in `external_calls`).
-- Node ↔ FastAPI timeout: **90 s**.
+- Node ↔ FastAPI generation timeout: **180 s** by default (`AI_TIMEOUT_MS=180000`).
+  Browser ask timeout: **220 s**, allowing the 30 s execution budget and backstop.
+- `GET /ready` requires `x-service-key`, starts one background warmup if needed,
+  and returns `{state:'ready'|'loading'|'error', model_loaded, device}` (200 when
+  ready; 503 otherwise). Failed loading requires an AI service restart after fixing
+  its cause. `/health` remains the liveness/diagnostic endpoint.
+- `GET /api/ai/status` requires authentication and `query:ask`; it proxies safe
+  readiness fields and messages, never the internal key or raw loading exceptions.
+  The chat checks every 5 s and disables new questions until ready. Saved history
+  remains readable. Lazy loading (`MODEL_PRELOAD=false`) is warmed through `/ready`.
+- A pipeline call during active background loading returns 503 `MODEL_LOADING`;
+  failed loading returns 503 `MODEL_ERROR`. Node maps these to clear messages and
+  preserves the failed turn. Generation timeout returns 504; network failure remains
+  502. These paths never execute a business query.
 
 ## 5. Demo database (`datasphere_demo`)
 

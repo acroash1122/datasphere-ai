@@ -12,6 +12,9 @@ const DatabaseConnection = require('./DatabaseConnection');
 const SchemaCache        = require('./SchemaCache');
 const AuditEvent         = require('./AuditEvent');
 const SavedInsight       = require('./SavedInsight');
+const Conversation       = require('./Conversation');
+const ConversationTurn   = require('./ConversationTurn');
+const UserInvitation     = require('./UserInvitation');
 
 // ── Associations ─────────────────────────────────────────────────────────────
 User.belongsTo(Role, { foreignKey: { name: 'role_id', field: 'role' }, as: 'Role' });
@@ -35,6 +38,17 @@ SavedInsight.belongsTo(User, { foreignKey: 'created_by', as: 'Creator' });
 SavedInsight.belongsTo(Workspace, { foreignKey: 'workspace_id', as: 'Workspace' });
 SavedInsight.belongsTo(DatabaseConnection, { foreignKey: 'connection_id', as: 'Connection' });
 
+Conversation.belongsTo(User, { foreignKey: 'owner_id', as: 'Owner', onDelete: 'CASCADE' });
+Conversation.belongsTo(Workspace, { foreignKey: 'workspace_id', as: 'Workspace' });
+Conversation.belongsTo(DatabaseConnection, { foreignKey: 'connection_id', as: 'Connection' });
+Conversation.hasMany(ConversationTurn, { foreignKey: 'conversation_id', as: 'Turns', onDelete: 'CASCADE' });
+ConversationTurn.belongsTo(Conversation, { foreignKey: 'conversation_id', as: 'Conversation' });
+
+UserInvitation.belongsTo(Workspace, { foreignKey: 'workspace_id', as: 'Workspace' });
+UserInvitation.belongsTo(Role, { foreignKey: 'role_id', as: 'Role' });
+UserInvitation.belongsTo(User, { foreignKey: 'invited_by', as: 'Inviter', onDelete: 'SET NULL' });
+
 module.exports = {
   sequelize, Role, Workspace, User, DatabaseConnection, SchemaCache, AuditEvent, SavedInsight,
+  Conversation, ConversationTurn, UserInvitation,
 };

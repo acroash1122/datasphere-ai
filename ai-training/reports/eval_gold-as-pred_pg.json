@@ -7,14 +7,15 @@
     "mode": "gold-as-pred",
     "device": null,
     "dtype": null,
+    "prompt_style": null,
     "generator_backend": null,
     "predictions_file": null,
     "select_only_checker": "ai-pipeline/validator.validate_sql",
     "validator_errors": 0,
     "exec_timeout_s": 30,
     "ex_rules": "multiset compare; order-sensitive only if gold has top-level ORDER BY; column order free; numbers rounded to 4 dp; samples whose gold fails to execute are excluded from EX",
-    "wall_time_s": 5.61,
-    "created_at": "2026-10-13T17:22:34+00:00"
+    "wall_time_s": 1.18,
+    "created_at": "2026-10-15T14:26:03+00:00"
   },
   "summary": {
     "samples": 50,

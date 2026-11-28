@@ -3,6 +3,7 @@ const { validationResult } = require('express-validator');
 const { Op, UniqueConstraintError } = require('sequelize');
 const { User, Role }      = require('../models');
 const { isUuid }          = require('../utils/uuid');
+const { emailWhere }      = require('../utils/email');
 const logger              = require('../config/logger');
 const audit               = require('../services/audit.service');
 
@@ -27,6 +28,11 @@ function formatUser(u) {
     created_at: u.created_at,
   };
 }
+
+// Is `user` (a row looked up by findInWorkspace) the caller? Compares the ids as
+// PostgreSQL returns them (canonical lower case), never the raw :id string — an
+// upper-case UUID used to slip past `id === req.user.id` and still match the row.
+const isSelf = (req, user) => String(user.id).toLowerCase() === String(req.user.id).toLowerCase();
 
 // Find a user by id inside the caller's workspace (null if absent / malformed id)
 async function findInWorkspace(req, id, options = {}) {
@@ -73,7 +79,7 @@ exports.createUser = async (req, res) => {
   try {
     const { name, email, password, role } = req.body;
 
-    const existing = await User.findOne({ where: { email } });
+    const existing = await User.findOne({ where: emailWhere(email) });   // case-insensitive
     if (existing) {
       return res.status(409).json({ error: 'An account with this email already exists.' });
     }
@@ -118,12 +124,11 @@ exports.updateRole = async (req, res) => {
     const { id }   = req.params;
     const { role } = req.body;
 
-    if (id === req.user.id) {
-      return res.status(400).json({ error: 'Administrators cannot change their own role.' });
-    }
-
     const user = await findInWorkspace(req, id, WITH_ROLE);
     if (!user) return res.status(404).json({ error: 'User not found.' });
+    if (isSelf(req, user)) {
+      return res.status(400).json({ error: 'Administrators cannot change their own role.' });
+    }
 
     const roleRecord = await Role.findOne({ where: { role_name: role } });
     if (!roleRecord) return res.status(400).json({ error: `Invalid role: ${role}.` });
@@ -138,7 +143,7 @@ exports.updateRole = async (req, res) => {
       target_user_id: user.id, email: user.email, from: previousRole, to: role,
     });
 
-    const updated = await User.findByPk(id, WITH_ROLE);
+    const updated = await User.findByPk(user.id, WITH_ROLE);
     return res.status(200).json({
       message: `Role updated to ${role}.`,
       user:    formatUser(updated),
@@ -160,12 +165,11 @@ exports.updateStatus = async (req, res) => {
     const { id }     = req.params;
     const { status } = req.body;
 
-    if (id === req.user.id) {
-      return res.status(400).json({ error: 'You cannot change your own account status.' });
-    }
-
     const user = await findInWorkspace(req, id, WITH_ROLE);
     if (!user) return res.status(404).json({ error: 'User not found.' });
+    if (isSelf(req, user)) {
+      return res.status(400).json({ error: 'You cannot change your own account status.' });
+    }
 
     if (status === 'SUSPENDED' && await isLastActiveAdmin(user)) {
       return res.status(400).json({ error: 'Cannot suspend the last Administrator of this workspace.' });
@@ -193,12 +197,11 @@ exports.deleteUser = async (req, res) => {
   try {
     const { id } = req.params;
 
-    if (id === req.user.id) {
-      return res.status(400).json({ error: 'You cannot delete your own account.' });
-    }
-
     const user = await findInWorkspace(req, id, WITH_ROLE);
     if (!user) return res.status(404).json({ error: 'User not found.' });
+    if (isSelf(req, user)) {
+      return res.status(400).json({ error: 'You cannot delete your own account.' });
+    }
 
     if (await isLastActiveAdmin(user)) {
       return res.status(400).json({ error: 'Cannot delete the last Administrator of this workspace.' });

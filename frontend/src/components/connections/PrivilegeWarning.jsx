@@ -1,3 +1,4 @@
+import Icon from '../shared/Icon';
 // Amber banner shown when the stored DB role can INSERT/UPDATE/DELETE
 // (privilege_warning from the backend's read-only check, plan 1.4).
 
@@ -9,7 +10,7 @@ export default function PrivilegeWarning({ detail, className = '' }) {
     <div className={`bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs rounded-xl px-3 py-2.5 ${className}`}
          role="alert" data-testid="privilege-warning">
       <p className="font-semibold text-amber-400 flex items-center gap-1.5">
-        <span aria-hidden="true">⚠</span>{PRIVILEGE_WARNING_TEXT}
+        <Icon name="warning" size={16} />{PRIVILEGE_WARNING_TEXT}
       </p>
       {detail && detail !== PRIVILEGE_WARNING_TEXT && <p className="mt-1 text-amber-300/80">{detail}</p>}
       <p className="mt-1 text-amber-300/60">

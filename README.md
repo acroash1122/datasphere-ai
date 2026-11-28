@@ -39,7 +39,7 @@ CREATE DATABASE datasphere_system;
 **2. Backend**
 ```powershell
 cd backend
-npm ci
+npm.cmd ci
 Copy-Item .env.example .env
 ```
 Edit `backend/.env`:
@@ -54,9 +54,8 @@ Edit `backend/.env`:
 ```powershell
 cd ai-pipeline
 py -3.13 -m venv venv
-.\venv\Scripts\Activate.ps1
-pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cpu
-pip install -r requirements.txt
+.\venv\Scripts\python.exe -m pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cpu
+.\venv\Scripts\python.exe -m pip install -r requirements.txt
 Copy-Item .env.example .env        # set API_SECRET_KEY = backend's AI_SERVICE_SECRET
 ```
 Details, GPU install and settings: [ai-pipeline/README.md](ai-pipeline/README.md).
@@ -64,7 +63,7 @@ Details, GPU install and settings: [ai-pipeline/README.md](ai-pipeline/README.md
 **4. Frontend**
 ```powershell
 cd frontend
-npm ci
+npm.cmd ci
 ```
 
 **5. Demo database (optional, recommended).** A seeded store database
@@ -72,18 +71,34 @@ npm ci
 ```powershell
 cd backend
 $env:DEMO_DB_PORT = "5432"; $env:DEMO_DB_ADMIN_PASS = "<your postgres password>"
-npm run seed:demo
+npm.cmd run seed:demo
 ```
 See [backend/scripts/demo-db/README.md](backend/scripts/demo-db/README.md).
 
 ## Run (three terminals)
 
 ```powershell
-cd ai-pipeline; .\venv\Scripts\Activate.ps1; uvicorn main:app --port 8000   # 1–2 min to load the model
-cd backend;  npm run dev
-cd frontend; npm run dev
+cd ai-pipeline; .\venv\Scripts\python.exe -m uvicorn main:app --port 8000   # 1–2 min to load the model
+cd backend;  npm.cmd run dev
+cd frontend; npm.cmd run dev
 ```
 Open http://localhost:5173. `http://localhost:8000/health` shows `"model_loaded": true` when the AI is ready.
+
+AI Chat displays model readiness and enables Ask once loading finishes. The backend
+allows 180 seconds for AI generation (`AI_TIMEOUT_MS=180000` in `backend/.env`),
+and the browser allows 220 seconds including database execution. Restart the backend
+after changing environment settings. Saved conversations can be opened while the
+model loads. Readiness polling also warms a lazy model in the background.
+
+Administrators invite teammates from Users; recipients activate their accounts using
+a single-use email link. Configure SMTP and `INVITATION_APP_URL` as described in
+[Email invitations](docs/EMAIL_INVITATIONS.md). The UI calls the existing `ROLE_EDITOR`
+role **Analyst**, with its permissions unchanged. Without SMTP configuration,
+invitation submission reports a failure and remains available for resend/revoke.
+
+The Windows commands use `npm.cmd` and the venv interpreter directly, so PowerShell's
+script execution policy does not block npm or virtual-environment activation. On Unix
+use `npm` and `venv/bin/python`.
 
 **First use:** register. Registering creates your own workspace with you as its **Admin**.
 Then add a connection (for the demo DB: database `datasphere_demo`, user `datasphere_ro`,
@@ -118,12 +133,41 @@ Never connect the app's own `datasphere_system` database as a data source.
 
 ## Tests
 
+Run all four suites and the production frontend build from the repository root:
+
 ```powershell
-cd backend;   npm test                                                # Jest + Supertest (needs PostgreSQL; see backend/.env.example TEST_DB_*)
-cd frontend;  npm test                                                # Vitest
+npm.cmd run verify
+```
+
+Install `ai-pipeline/requirements-test.txt` in the AI virtual environment first.
+The PostgreSQL test cluster and seeded demo database must be available (defaults:
+`localhost:5433`, system database `datasphere_test`, demo database `datasphere_demo`).
+Backend tests reset only the configured test database; its name must include `test`.
+`npm.cmd test` runs the same suites without the build. Results are written to
+`artifacts/verification.json`. On Linux/macOS use `npm`; for another Python environment
+set `DATASPHERE_TEST_PYTHON` to the interpreter's full path.
+
+Individual suites:
+
+```powershell
+cd backend;   npm.cmd test                                            # Jest + Supertest (needs PostgreSQL; see backend/.env.example TEST_DB_*)
+cd frontend;  npm.cmd test                                            # Vitest
 cd ai-pipeline; .\venv\Scripts\python.exe -m pytest tests -q          # pytest (never loads the model)
 cd ai-training; ..\ai-pipeline\venv\Scripts\python.exe -m pytest tests -q
 ```
+
+To check the actual Express-to-FastAPI HTTP connection, role isolation and audit flow:
+
+```powershell
+npm.cmd run smoke:wire
+```
+
+This starts/stops a temporary local FastAPI service with model preloading and external
+fallback disabled. It uses real schema extraction and the disposable test database,
+creates isolated test users/connections without resetting that database, and checks
+seven access/blocked/clarification/trace conditions. It does not measure model answers.
+Report: `artifacts/wire-smoke.json`. The next normal test run resets the test fixtures.
+This smoke command needs the AI runtime requirements, including `uvicorn`.
 
 ## Evaluation
 
@@ -132,8 +176,21 @@ cd ai-training\scripts
 ..\..\ai-pipeline\venv\Scripts\python.exe evaluate_pipeline.py      # 50 questions through the full pipeline
 ..\..\ai-pipeline\venv\Scripts\python.exe evaluate_model.py --dataset pg
 ```
-Latest result (checkpoint-875, CPU): **68% execution accuracy end-to-end**, 94% approved by the
-validator, 0 external API calls. Reports are in `ai-training/reports/`.
+The final complete 50-question run (checkpoint-875, CPU, cached/offline) measured
+**74% execution accuracy**, 100% validator approval, 4/4 FIXABLE cases recovered within
+three attempts, zero external inference calls, and 41.43 s mean latency. Three approved
+queries still failed database execution; approval is not a guarantee of answer correctness.
+Report: `ai-training/reports/pipeline_checkpoint-875_chat_pg_final.json`.
+
+For cached-model evaluation without Hugging Face access, run from `ai-pipeline/`:
+
+```powershell
+.\venv\Scripts\python.exe ..\ai-training\scripts\evaluate_pipeline.py --offline --output ..\ai-training\reports\pipeline_offline_pg.json
+```
+
+Pipeline benchmarks force external inference fallback off. The separate direct-model
+baseline on all 50 PostgreSQL questions measured **46% EX**, 100% parseable SQL and
+100% SELECT-only; this measures generation without pipeline linking/correction.
 
 ## Useful commands
 
@@ -148,3 +205,6 @@ validator, 0 external API calls. Reports are in `ai-training/reports/`.
 
 60% milestone. MongoDB support, the drag-and-drop dashboard builder, Google OAuth,
 password reset and deployment are planned after 60%. See [docs/PROGRESS.md](docs/PROGRESS.md).
+
+The [project analysis](docs/PROJECT_ANALYSIS_60.md) maps the code and remaining gates
+to the PDF. Use the [offline rehearsal procedure](docs/DEMO_REHEARSAL.md) for the final demo.

@@ -1,7 +1,11 @@
 const { validationResult } = require('express-validator');
 const { encrypt, decrypt } = require('../services/encryption.service');
-const { resolveSsl, buildPgConfig, decryptConfig } = require('../services/connectionConfig');
-const { testConnection }   = require('../services/connectionTester');
+const {
+  resolveSsl, buildPgConfig, decryptConfig, isHostAllowed, blockSuperuser,
+} = require('../services/connectionConfig');
+const {
+  testConnection, isSystemDatabase, isSystemSchema, connectionFailureMessage, SYSTEM_DB_MESSAGE,
+} = require('../services/connectionTester');
 const { extractSchema, computeSchemaHash, saveSchema } = require('../services/schemaExtractor');
 const { evictPool }        = require('../services/poolRegistry');
 const { sequelize, DatabaseConnection, SchemaCache } = require('../models');
@@ -38,10 +42,46 @@ const connectionEvent = (req, conn, eventType, payload = {}) => audit.record({
 
 const SETTINGS = ['connection_name', 'host', 'port', 'database_name', 'db_username', 'ssl'];
 
-function connectionFailed(res, err) {
-  return res.status(400).json({
-    error: `Connection failed: ${err.message}. Check host, port, credentials, SSL, and firewall.`,
-  });
+const HOST_NOT_ALLOWED  = 'Connections to this host are not allowed on this server (ALLOWED_DB_HOSTS).';
+const SUPERUSER_BLOCKED = 'This database role is a superuser. Connect with a read-only role ' +
+                          '(superuser connections are disabled on this server).';
+const SCHEMA_READ_FAILED = 'Connected, but the schema could not be read. ' +
+                           'Check that the role can read the public schema.';
+
+// Raw driver errors stay in the server log; the client gets a category only
+// (connectionTester.connectionFailureMessage) so the form cannot probe ports.
+function logConnectError(what, config, err) {
+  logger.warn(what, { host: config.host, port: config.port, database: config.database,
+                      code: err.code, error: err.message });
+}
+
+/**
+ * Create / edit gate: host allowlist → live test (+ privilege check) → refuse
+ * DataSphere's own system database → optionally refuse superusers.
+ * Resolves the test result, or null after it has sent the 400.
+ */
+async function testAndVet(res, config) {
+  if (!isHostAllowed(config.host)) {
+    res.status(400).json({ error: HOST_NOT_ALLOWED });
+    return null;
+  }
+  let tested;
+  try {
+    tested = await testConnection(config);
+  } catch (err) {
+    logConnectError('Connection test failed', config, err);
+    res.status(400).json({ error: connectionFailureMessage(err) });
+    return null;
+  }
+  if (tested.isSystemDatabase) {
+    res.status(400).json({ error: SYSTEM_DB_MESSAGE });
+    return null;
+  }
+  if (tested.isSuperuser && blockSuperuser()) {
+    res.status(400).json({ error: SUPERUSER_BLOCKED });
+    return null;
+  }
+  return tested;
 }
 
 // POST /api/connections  — Test + privilege check + extract schema + save
@@ -55,20 +95,19 @@ exports.createConnection = async (req, res) => {
     const ssl    = resolveSsl(host, req.body.ssl);
     const config = buildPgConfig({ host, port, database_name, db_username, password: db_password, ssl });
 
-    // 1. Test the connection (config object, no URI) and check write privileges
-    let privilegeWarning;
-    try {
-      ({ privilegeWarning } = await testConnection(config));
-    } catch (err) {
-      return connectionFailed(res, err);
-    }
+    // 1. Test the connection (config object, no URI), check write privileges,
+    //    refuse the system DB / disallowed hosts / (optionally) superusers
+    const tested = await testAndVet(res, config);
+    if (!tested) return undefined;
+    const { privilegeWarning } = tested;
 
     // 2. Extract the schema before saving anything
     let schema;
     try {
       schema = await extractSchema(config);
     } catch (err) {
-      return res.status(400).json({ error: `Connected, but schema extraction failed: ${err.message}` });
+      logConnectError('Schema extraction failed', config, err);
+      return res.status(400).json({ error: SCHEMA_READ_FAILED });
     }
 
     // 3. Save the connection (password encrypted, no URI) + schema cache together
@@ -147,19 +186,17 @@ exports.updateConnection = async (req, res) => {
     const config   = buildPgConfig({ host, port, database_name, db_username, password, ssl });
 
     // 1. Re-test with the NEW settings — nothing is saved if this fails
-    let privilegeWarning;
-    try {
-      ({ privilegeWarning } = await testConnection(config));
-    } catch (err) {
-      return connectionFailed(res, err);
-    }
+    const tested = await testAndVet(res, config);
+    if (!tested) return undefined;
+    const { privilegeWarning } = tested;
 
     // 2. Re-extract the schema (it may be a different database now)
     let schema;
     try {
       schema = await extractSchema(config);
     } catch (err) {
-      return res.status(400).json({ error: `Connected, but schema extraction failed: ${err.message}` });
+      logConnectError('Schema extraction failed', config, err);
+      return res.status(400).json({ error: SCHEMA_READ_FAILED });
     }
 
     const before = Object.fromEntries(SETTINGS.map(k => [k, conn[k]]));
@@ -236,12 +273,22 @@ exports.refreshSchema = async (req, res) => {
   try {
     const conn = req.dbConnection;
 
+    const config = decryptConfig(conn);
     let schema;
+    let systemDb;
     try {
-      schema = await extractSchema(decryptConfig(conn));
+      schema   = await extractSchema(config);
+      systemDb = isSystemSchema(schema) || await isSystemDatabase(config);
     } catch (err) {
+      logConnectError('Schema refresh failed', config, err);
       await conn.update({ status: 'ERROR' });
-      return res.status(400).json({ error: `Schema refresh failed: ${err.message}` });
+      return res.status(400).json({ error: `Schema refresh failed. ${connectionFailureMessage(err)}` });
+    }
+    // A connection that (now) points at DataSphere's own system DB is never
+    // refreshed into the cache; ask / rerun refuse it by its cached schema.
+    if (systemDb) {
+      await conn.update({ status: 'ERROR' });
+      return res.status(400).json({ error: SYSTEM_DB_MESSAGE });
     }
 
     const previous = await SchemaCache.findOne({

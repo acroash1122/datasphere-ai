@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import ChartView from '../charts/ChartView';
 import ValidationPanel from './ValidationPanel';
+import Icon from '../shared/Icon';
 
 // ═══════════════════════════════════════════════════════════
 // QueryResultCard — renders one POST /api/ask response
@@ -30,7 +31,8 @@ function SqlBlock({ sql, approved }) {
   );
 }
 
-function RefreshButton({ onRefresh }) {
+// Also used by InsightDetailPage (a re-run that hit a changed schema)
+export function RefreshButton({ onRefresh }) {
   const [state, setState] = useState('idle'); // idle | busy | done | error
   const click = async () => {
     setState('busy');
@@ -45,25 +47,35 @@ function RefreshButton({ onRefresh }) {
   );
 }
 
-export default function QueryResultCard({ response, onPin, onRefreshSchema, readOnly = false }) {
+export default function QueryResultCard({ response, onPin, onRefreshSchema, readOnly = false, initialChart, onChartChange }) {
   if (!response) return null;
   const {
     status, question, intent, plan, sql, validation, attempts = [], reasoning_trace: reasoningTrace = [],
     clarify_message: clarifyMessage, message, result, trace_id: traceId, suggest_refresh: suggestRefresh,
+    error,
   } = response;
 
   const panel = (validation || attempts.length > 0) && (
     <ValidationPanel validation={validation} attempts={attempts} intent={intent} plan={plan}
       reasoningTrace={reasoningTrace} />
   );
+  const details = (sql || panel) && <details className="technical-details">
+    <summary>Query details <span className="text-xs text-muted ml-2">SQL and validation</span></summary>
+    <div className="technical-body"><SqlBlock sql={sql} approved={status === 'EXECUTED'} />{panel}</div>
+  </details>;
 
   let body;
   if (status === 'EXECUTED') {
     body = (<>
-      <SqlBlock sql={sql} approved />
-      {panel}
-      {result && (
+      <div className="answer-verdict" role="status"><Icon name="check" size={18} />Answer ready <span className="text-xs font-normal text-muted ml-auto">Read-only query</span></div>
+      {result?.snapshot_truncated && <p className="text-amber-300 text-xs">This saved snapshot contains only part of the original result.</p>}
+      {response.execution?.completed_at && <p className="text-xs text-muted">Saved result from {new Date(response.execution.completed_at).toLocaleString()}</p>}
+      {result?.kind === 'documents' ? <pre className="text-sm overflow-auto max-h-96 whitespace-pre-wrap" data-testid="document-results">
+        {JSON.stringify(result.documents, null, 2)}
+      </pre> : result && (
         <ChartView
+          initialChart={initialChart}
+          onChartChange={onChartChange}
           columns={result.columns}
           rows={result.rows}
           rowCount={result.rowCount}
@@ -74,10 +86,11 @@ export default function QueryResultCard({ response, onPin, onRefreshSchema, read
           onPin={onPin && !readOnly ? chart => onPin(chart, response) : undefined}
         />
       )}
+      {details}
     </>);
   } else if (status === 'CLARIFY') {
     body = (
-      <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-3" data-testid="clarify">
+      <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-3" data-testid="clarify" role="status">
         <p className="font-semibold text-amber-400 text-sm mb-1">Need clarification</p>
         <p className="text-amber-300/80 text-sm">{clarifyMessage || message || 'Could you rephrase the question with more detail?'}</p>
       </div>
@@ -85,34 +98,37 @@ export default function QueryResultCard({ response, onPin, onRefreshSchema, read
   } else if (status === 'BLOCKED') {
     const reason = validation?.errors?.length ? validation.errors.join('; ') : message;
     body = (<>
-      <div className="bg-red-500/10 border border-red-500/30 rounded-xl px-4 py-3" data-testid="blocked">
+      <div className="bg-red-500/10 border border-red-500/30 rounded-xl px-4 py-3" data-testid="blocked" role="alert">
         <p className="font-semibold text-red-400 text-sm mb-1">Blocked for safety</p>
         {reason && <p className="text-red-300/80 text-sm">{reason}</p>}
-        <p className="text-red-300/60 text-xs mt-2">Nothing was executed. DataSphere only runs read-only queries.</p>
+        <p className="text-red-300 text-xs mt-2">Nothing was executed. DataSphere only runs read-only queries.</p>
       </div>
-      <SqlBlock sql={sql} approved={false} />
-      {panel}
+      {details}
     </>);
+  } else if (status === 'PENDING') {
+    body = <p className="text-sm text-dark-300" role="status">Your question is still processing. Its saved conversation will show the result when it is available.</p>;
   } else {
     // FAILED | EXEC_FAILED | ERROR (and anything unexpected)
     body = (<>
-      <div className="bg-red-500/10 border border-red-500/30 rounded-xl px-4 py-3" data-testid="error">
+      <div className="bg-red-500/10 border border-red-500/30 rounded-xl px-4 py-3" data-testid="error" role="alert">
         <p className="font-semibold text-red-400 text-sm mb-1">
           {status === 'EXEC_FAILED' ? 'The query could not be executed' : status === 'FAILED' ? 'Could not generate a valid query' : 'Something went wrong'}
         </p>
-        <p className="text-red-300/80 text-sm">{message || 'An error occurred.'}</p>
+        <p className="text-red-300/80 text-sm">{message || error || 'An error occurred.'}</p>
         {suggestRefresh && onRefreshSchema && <RefreshButton onRefresh={() => onRefreshSchema(response)} />}
       </div>
-      <SqlBlock sql={sql} approved={false} />
-      {panel}
+      {details}
     </>);
   }
 
   return (
     <div className="space-y-4" data-testid="query-result" data-status={status}>
+      {response.query && response.query.language !== 'sql' && <pre className="text-sm whitespace-pre-wrap" data-testid="native-query">
+        {typeof response.query.value === 'string' ? response.query.value : JSON.stringify(response.query.value, null, 2)}
+      </pre>}
       {body}
       {traceId && (
-        <p className="text-[11px] text-dark-600 font-mono">trace {traceId}</p>
+        <p className="text-[11px] text-muted font-mono break-all">trace {traceId}</p>
       )}
     </div>
   );

@@ -1,3 +1,4 @@
+import Icon from '../shared/Icon';
 import { Link } from 'react-router-dom';
 import PrivilegeWarning from './PrivilegeWarning';
 import { formatDateTime, timeAgo } from '../shared/format';
@@ -24,63 +25,36 @@ export default function ConnectionCard({
   const status = STATUS_STYLE[conn.status] || STATUS_FALLBACK;
 
   return (
-    <div className="card flex flex-col gap-4" data-testid="connection-card">
-      {/* Header */}
-      <div className="flex items-start justify-between gap-3">
+    <div className="connection-list-card" data-testid="connection-card">
+      <div className="connection-heading">
+        <span className="brand-mark !w-9 !h-9"><Icon name="database" size={20} /></span>
         <div className="min-w-0">
-          <h3 className="font-semibold text-dark-100 truncate">{conn.connection_name}</h3>
-          <p className="text-sm text-dark-400 mt-1 font-mono truncate">
+          <h3 className="font-medium text-sm text-dark-100 truncate" title={conn.connection_name}>{conn.connection_name}</h3>
+          <p className="text-xs text-muted mt-1 font-mono truncate" title={`${conn.host}:${conn.port} / ${conn.database_name}`}>
             {conn.db_username ? `${conn.db_username}@` : ''}{conn.host}:{conn.port} / {conn.database_name}
           </p>
         </div>
-        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border
-                          text-xs font-medium flex-shrink-0 ${status.cls}`}>
-          <span className={`w-1.5 h-1.5 rounded-full ${status.dot}`} />
-          {conn.status || 'UNKNOWN'}
+        <span className={`connection-status inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[10px] font-medium shrink-0 ${status.cls}`}>
+          <span className={`w-1.5 h-1.5 rounded-full ${status.dot}`} aria-hidden="true" />{conn.status || 'UNKNOWN'}
         </span>
       </div>
-
-      {/* Meta */}
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-dark-500">
-        <span title={formatDateTime(conn.last_synced_at)}>
-          Last synced <span className="text-dark-300">{timeAgo(conn.last_synced_at)}</span>
-        </span>
-        <span className={conn.ssl ? 'text-green-400/80' : ''}>{conn.ssl ? 'SSL on' : 'SSL off'}</span>
+      <div className="connection-meta">
+        <span title={formatDateTime(conn.last_synced_at)}>Schema synced <span className="text-dark-200">{timeAgo(conn.last_synced_at)}</span></span>
+        <span className="inline-flex items-center gap-1.5"><Icon name="shield" size={13} />{conn.ssl ? 'SSL on' : 'SSL off'}</span>
         <span>Added {formatDateTime(conn.created_at)}</span>
       </div>
-
-      {conn.privilege_warning && <PrivilegeWarning detail={conn.privilege_warning} />}
-
-      {/* Actions */}
-      <div className="flex flex-wrap items-center gap-2 mt-auto pt-1">
-        <Link to={`/schema/${conn.id}`}
-              className={`${linkBtn} text-dark-200 border-dark-600 hover:bg-dark-700`}>
-          View schema
-        </Link>
-        {canRefresh && (
-          <button type="button" onClick={() => onRefresh?.(conn)} disabled={refreshing}
-                  className={`${linkBtn} text-dark-200 border-dark-600 hover:bg-dark-700 disabled:opacity-50`}>
-            {refreshing ? 'Refreshing...' : 'Refresh schema'}
-          </button>
-        )}
-        {canAsk && (
-          <Link to={`/chat?connection=${conn.id}`}
-                className={`${linkBtn} text-primary-300 border-primary-500/30 hover:bg-primary-500/10`}>
-            Ask AI
-          </Link>
-        )}
-        {canManage && (
-          <div className="ml-auto flex gap-2">
-            <button type="button" onClick={() => onEdit?.(conn)}
-                    className={`${linkBtn} text-dark-300 border-dark-600 hover:bg-dark-700`}>
-              Edit
-            </button>
-            <button type="button" onClick={() => onDelete?.(conn)}
-                    className={`${linkBtn} text-dark-500 border-dark-700 hover:text-red-400 hover:border-red-500/20`}>
-              Delete
-            </button>
-          </div>
-        )}
+      {conn.privilege_warning && <div className="px-4 sm:px-5 pb-4"><PrivilegeWarning detail={conn.privilege_warning} /></div>}
+      <div className="connection-actions">
+        <Link to={`/schema/${conn.id}`} className={`${linkBtn} text-dark-200 border-dark-600 hover:bg-dark-700`}>View schema</Link>
+        {canRefresh && <button type="button" onClick={() => onRefresh?.(conn)} disabled={refreshing}
+          className={`${linkBtn} text-dark-200 border-dark-600 hover:bg-dark-700 disabled:opacity-50`}>
+          {refreshing ? 'Refreshing...' : 'Refresh schema'}
+        </button>}
+        {canAsk && <Link to={`/chat?connection=${conn.id}`} className={`${linkBtn} text-primary-200 border-primary-500/40 hover:bg-primary-500/10`}>Ask AI</Link>}
+        {canManage && <div className="connection-admin ml-auto flex gap-2">
+          <button type="button" onClick={() => onEdit?.(conn)} className={`${linkBtn} text-dark-300 border-dark-600 hover:bg-dark-700`}>Edit</button>
+          <button type="button" onClick={() => onDelete?.(conn)} className={`${linkBtn} text-muted border-dark-700 hover:text-red-400 hover:border-red-500/20`}>Delete</button>
+        </div>}
       </div>
     </div>
   );

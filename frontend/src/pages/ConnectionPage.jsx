@@ -1,3 +1,4 @@
+import Icon from '../components/shared/Icon';
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth, PERMISSIONS } from '../context/AuthContext';
 import {
@@ -143,9 +144,9 @@ export default function ConnectionPage() {
   return (
     <div className="space-y-6 animate-fade-in">
       {/* Header */}
-      <div className="flex items-center justify-between gap-4">
+      <div className="page-header">
         <div>
-          <h1 className="text-2xl font-bold text-dark-100">Database Connections</h1>
+          <p className="eyebrow mb-2">Data sources</p><h1 className="text-2xl font-bold text-dark-100">Database Connections</h1>
           <p className="text-dark-400 text-sm mt-1">
             {canManage
               ? 'Connect PostgreSQL databases for your whole workspace'
@@ -155,7 +156,7 @@ export default function ConnectionPage() {
         {canManage && (
           <button onClick={() => { setShowForm(v => !v); setCreateError(''); }}
                   className="btn-primary flex items-center gap-2">
-            {showForm ? '✕ Cancel' : <><span className="text-lg">+</span> New Connection</>}
+            {showForm ? 'Cancel' : <><Icon name="plus" size={18} /> New Connection</>}
           </button>
         )}
       </div>
@@ -163,7 +164,8 @@ export default function ConnectionPage() {
       {/* Messages */}
       {loadError && (
         <div className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3" role="alert">
-          {loadError}
+          <p>{loadError}</p>
+          <button type="button" className="btn-secondary mt-3" onClick={() => { setLoading(true); loadConnections(); }}>Try again</button>
         </div>
       )}
       {created && (
@@ -181,19 +183,19 @@ export default function ConnectionPage() {
         <div className="card animate-slide-up">
           <h2 className="text-lg font-semibold text-dark-100 mb-4">Add PostgreSQL Connection</h2>
           {createError && (
-            <div className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3 mb-4" role="alert">
+            <div id="create-connection-error" className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3 mb-4" role="alert">
               {createError}
             </div>
           )}
-          <ConnectionForm key={formKey} saving={creating} onSubmit={handleCreate}
+          <ConnectionForm key={formKey} saving={creating} onSubmit={handleCreate} descriptionId={createError ? 'create-connection-error' : undefined}
                           onCancel={() => setShowForm(false)} />
         </div>
       )}
 
       {/* Connection cards */}
-      {connections.length === 0 ? (
+      {!loadError && connections.length === 0 ? (
         <div className="card text-center py-16">
-          <div className="text-5xl mb-4">🔗</div>
+          <div className="empty-icon mx-auto"><Icon name="database" size={26} /></div>
           <h3 className="text-lg font-semibold text-dark-200 mb-2">No connections yet</h3>
           <p className="text-dark-400 text-sm">
             {canManage
@@ -202,7 +204,7 @@ export default function ConnectionPage() {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+        <div className="connection-list">
           {connections.map(conn => (
             <ConnectionCard key={conn.id} conn={conn}
               canManage={canManage} canRefresh={canRefresh} canAsk={canAsk}
@@ -219,11 +221,11 @@ export default function ConnectionPage() {
         <Modal title={`Edit “${editing.connection_name}”`} onClose={() => setEditing(null)} busy={editSaving}
                width="max-w-2xl">
           {editError && (
-            <div className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3 mb-4" role="alert">
+            <div id="edit-connection-error" className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3 mb-4" role="alert">
               {editError}
             </div>
           )}
-          <ConnectionForm initial={editing} saving={editSaving} onSubmit={handleEdit}
+          <ConnectionForm initial={editing} saving={editSaving} onSubmit={handleEdit} descriptionId={editError ? 'edit-connection-error' : undefined}
                           onCancel={() => setEditing(null)} />
         </Modal>
       )}

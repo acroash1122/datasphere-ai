@@ -6,10 +6,11 @@ export default function LoadingSpinner({ size = 'md', text = '' }) {
   };
 
   return (
-    <div className="flex flex-col items-center justify-center gap-3">
+    <div className="flex flex-col items-center justify-center gap-3" role="status" aria-live="polite">
       <div className={`${sizes[size]} border-2 border-dark-600 border-t-primary-500
-                       rounded-full animate-spin`} />
+                       rounded-full animate-spin`} aria-hidden="true" />
       {text && <p className="text-sm text-dark-400 animate-pulse">{text}</p>}
+      {!text && <span className="sr-only">Loading...</span>}
     </div>
   );
 }

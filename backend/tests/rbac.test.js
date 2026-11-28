@@ -19,7 +19,7 @@ const {
   DEMO, unique, resetData, createWorkspace, createUser, authHeader, createConnection, closeAll,
 } = require('./helpers/fixtures');
 const { seedApprovedTrace } = require('./helpers/pipeline');
-const { SavedInsight, AuditEvent } = require('../src/models');
+const { SavedInsight, AuditEvent, Role } = require('../src/models');
 
 let ws;
 const actors = {};        // role → user
@@ -49,6 +49,8 @@ const newInsight = async (role) => (await SavedInsight.create({
   workspace_id: ws.id, created_by: actors[role].id, connection_id: sharedConn.id, title: unique('insight'),
   trace_id: await newTrace(), question: 'q', chart_config: { type: 'table' },
 })).id;
+// An approved trace that is pinned (Viewers may re-run pinned traces only)
+const newPinnedTrace = async () => (await SavedInsight.findByPk(await newInsight('ROLE_EDITOR'))).trace_id;
 const demoBody  = () => ({
   connection_name: unique('rbac'), host: DEMO.host, port: DEMO.port, database_name: DEMO.database,
   db_username: DEMO.superuser.user, db_password: DEMO.superuser.password, ssl: false,
@@ -74,7 +76,7 @@ const ENDPOINTS = {
   'POST /api/ask':                      { method: 'post',   setup: async () => ({ path: '/api/ask',
     body: { question: 'how many orders?', connection_id: sharedConn.id } }) },
   'POST /api/queries/:traceId/rerun':   { method: 'post',   setup: async () => ({
-    path: `/api/queries/${await newTrace()}/rerun` }) },
+    path: `/api/queries/${await newPinnedTrace()}/rerun` }) },
   'GET /api/insights':                  { method: 'get',    setup: async () => ({ path: '/api/insights' }) },
   'GET /api/insights/:id':              { method: 'get',    setup: async () => ({
     path: `/api/insights/${await newInsight('ROLE_ADMIN')}` }) },
@@ -127,6 +129,15 @@ describe('role matrix (role × endpoint → status)', () => {
     const res = await req;
     expect({ status: res.status, error: res.body.error }).toMatchObject({ status: expected });
     if (expected === 403) expect(res.body.error).toMatch(/Access denied/);
+  });
+
+  test('rerun of an approved but UNPINNED trace: Admin / Editor 200, Viewer 404', async () => {
+    const statuses = [];
+    for (const role of ROLE_ORDER) {
+      const res = await request(app).post(`/api/queries/${await newTrace()}/rerun`).set(authHeader(actors[role]));
+      statuses.push(res.status);
+    }
+    expect(statuses).toEqual([200, 200, 404]);
   });
 
   test('the interim POST /api/query/run is gone (replaced by /api/ask)', async () => {
@@ -212,6 +223,26 @@ describe('workspace-scoped user management', () => {
     expect((await request(app).patch(`/api/users/${admin.id}/role`).set(h).send({ role: 'ROLE_VIEWER' })).status).toBe(400);
     expect((await request(app).patch(`/api/users/${admin.id}/status`).set(h).send({ status: 'SUSPENDED' })).status).toBe(400);
     expect((await request(app).delete(`/api/users/${admin.id}`).set(h)).status).toBe(400);
+  });
+
+  test('the self-guard cannot be bypassed with an upper-case copy of the own id', async () => {
+    const admin = actors.ROLE_ADMIN;
+    const h  = authHeader(admin);
+    const up = admin.id.toUpperCase();
+    expect(up).not.toBe(admin.id);
+    const role = await request(app).patch(`/api/users/${up}/role`).set(h).send({ role: 'ROLE_VIEWER' });
+    expect(role.status).toBe(400);
+    const status = await request(app).patch(`/api/users/${up}/status`).set(h).send({ status: 'SUSPENDED' });
+    expect(status.status).toBe(400);
+    expect((await request(app).delete(`/api/users/${up}`).set(h)).status).toBe(400);
+    await admin.reload({ include: [{ model: Role, as: 'Role' }] });
+    expect(admin.Role.role_name).toBe('ROLE_ADMIN');
+    expect(admin.status).toBe('ACTIVE');
+    // other users still work with an upper-case id; malformed ids stay 404
+    const target = await createUser({ role: 'ROLE_VIEWER', workspace: ws });
+    expect((await request(app).patch(`/api/users/${target.id.toUpperCase()}/role`).set(h)
+      .send({ role: 'ROLE_EDITOR' })).status).toBe(200);
+    expect((await request(app).patch('/api/users/NOT-A-UUID/role').set(h).send({ role: 'ROLE_EDITOR' })).status).toBe(404);
   });
 
   test('a second Admin can be demoted while another Admin remains', async () => {

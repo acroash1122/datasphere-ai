@@ -32,6 +32,26 @@ function buildPgConfig({ host, port, database_name, db_username, password, ssl }
   };
 }
 
+// ── Optional host allowlist (ALLOWED_DB_HOSTS) ───────────────────────────────
+// Comma-separated host names / IPs, compared case-insensitively with the host
+// exactly as entered. Unset or empty → every host is allowed. Read on every
+// call so a changed environment needs no code path of its own.
+function allowedHosts() {
+  const raw = process.env.ALLOWED_DB_HOSTS;
+  if (!raw || !raw.trim()) return null;
+  return new Set(raw.split(',').map(h => h.trim().toLowerCase()).filter(Boolean));
+}
+
+function isHostAllowed(host) {
+  const allowed = allowedHosts();
+  if (!allowed) return true;
+  return allowed.has(String(host || '').trim().toLowerCase());
+}
+
+// BLOCK_SUPERUSER_CONNECTIONS=true refuses roles with rolsuper (default off:
+// the demo deliberately shows the superuser privilege warning instead)
+const blockSuperuser = () => String(process.env.BLOCK_SUPERUSER_CONNECTIONS || '').toLowerCase() === 'true';
+
 // Stored DatabaseConnection row → pg config with the decrypted password
 function decryptConfig(conn) {
   return buildPgConfig({
@@ -44,4 +64,7 @@ function decryptConfig(conn) {
   });
 }
 
-module.exports = { CONNECT_TIMEOUT_MS, isCloudHost, resolveSsl, buildPgConfig, decryptConfig };
+module.exports = {
+  CONNECT_TIMEOUT_MS, isCloudHost, resolveSsl, buildPgConfig, decryptConfig,
+  isHostAllowed, blockSuperuser,
+};

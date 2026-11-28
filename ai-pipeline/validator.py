@@ -401,6 +401,9 @@ def _column_error(message, tree, norm):
     candidates = {c: norm[t]["cols"][c] for t in used for c in norm[t]["cols"]}
     hint = difflib.get_close_matches(col, list(candidates), n=1)
     error = f"Unknown column '{col}'" + (f" (did you mean '{candidates[hint[0]]}'?)" if hint else "")
+    outside = [f"{norm[t]['name']}.{norm[t]['cols'][col]}" for t in norm if t not in used and col in norm[t]['cols']]
+    if outside:
+        error += '; real column on omitted table: ' + ', '.join(outside) + '; join its owner through declared foreign keys'
     if used:
         error += "; available: " + "; ".join(
             f"{norm[t]['name']}({', '.join(norm[t]['cols'].values())})" for t in used)

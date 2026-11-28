@@ -1,3 +1,12 @@
 # Frozen evaluation sets: byte-exact on every OS (their sha256 is checked by tests)
 ai-training/data/processed/*.jsonl -text
 ai-training/data/processed/*.sha256 -text
+ai-pipeline/output/checkpoint-875/** filter=lfs diff=lfs merge=lfs -text
+ai-training/data/raw/spider/spider_data/database/baseball_1/schema.sql filter=lfs diff=lfs merge=lfs -text
+ai-training/data/raw/spider/spider_data/database/soccer_1/schema.sql filter=lfs diff=lfs merge=lfs -text
+ai-training/data/raw/spider/spider_data/database/soccer_1/soccer_1.sqlite filter=lfs diff=lfs merge=lfs -text
+ai-training/data/raw/spider/spider_data/database/wta_1/wta_1.sqlite filter=lfs diff=lfs merge=lfs -text
+ai-training/data/raw/spider/spider_data/test_database/baseball_1/schema.sql filter=lfs diff=lfs merge=lfs -text
+ai-training/data/raw/spider/spider_data/test_database/soccer_1/schema.sql filter=lfs diff=lfs merge=lfs -text
+ai-training/data/raw/spider/spider_data/test_database/soccer_1/soccer_1.sqlite filter=lfs diff=lfs merge=lfs -text
+ai-training/data/raw/spider/spider_data/test_database/wta_1/wta_1.sqlite filter=lfs diff=lfs merge=lfs -text

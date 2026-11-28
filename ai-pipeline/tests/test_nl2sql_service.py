@@ -137,6 +137,16 @@ def test_correction_appends_retry_instruction():
     )
 
 
+def test_correction_can_remind_the_model_of_real_schema_without_changing_the_system_prompt():
+    messages = build_messages('monthly revenue', SCHEMA, {
+        'previous_sql': 'SELECT month FROM months', 'errors': ['Unknown table months'],
+        'schema_hint': 'Use only orders. Derive months from orders.order_date.',
+    })
+    assert messages[0]['content'] == TRAIN_SYSTEM_PROMPT
+    assert 'Schema reminder: Use only orders.' in messages[1]['content']
+    assert 'Previous SQL: SELECT month FROM months' in messages[1]['content']
+
+
 def test_correction_without_previous_sql_is_ignored():
     plain = build_messages("q", SCHEMA)[1]["content"]
     assert build_messages("q", SCHEMA, {"plan_steps": ["a"]})[1]["content"] == plain

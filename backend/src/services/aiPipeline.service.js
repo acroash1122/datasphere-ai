@@ -3,10 +3,36 @@ const crypto = require('crypto');
 
 // A CPU-only model answer can take a minute; stay slow instead of turning into
 // a 502 (plan 0.3, API_CONTRACT.md §4).
-const DEFAULT_TIMEOUT_MS = 90000;
+const DEFAULT_TIMEOUT_MS = 180000;
 
 function timeoutMs() {
-  return parseInt(process.env.AI_TIMEOUT_MS, 10) || DEFAULT_TIMEOUT_MS;
+  const configured = Number(process.env.AI_TIMEOUT_MS);
+  return Number.isSafeInteger(configured) && configured > 0 ? configured : DEFAULT_TIMEOUT_MS;
+}
+
+// Internal readiness is proxied through authenticated Node routes. Never expose
+// service keys, model paths or raw model-loading exceptions to the browser.
+async function getModelStatus() {
+  try {
+    const response = await axios.get(`${process.env.AI_SERVICE_URL}/ready`, {
+      headers: { 'x-service-key': process.env.AI_SERVICE_SECRET }, timeout: 5000,
+      validateStatus: code => code === 200 || code === 503,
+    });
+    const state = response.data?.state;
+    if (!['ready', 'loading', 'error'].includes(state) || (state === 'ready' && response.data.model_loaded !== true)) {
+      throw new Error('Invalid readiness response');
+    }
+    return {
+      state, model_loaded: state === 'ready' && response.data.model_loaded === true,
+      device: ['cpu', 'cuda'].includes(response.data.device) ? response.data.device : null,
+      message: state === 'ready' ? 'AI model ready.' : state === 'loading'
+        ? 'The AI model is loading. Please wait before asking a question.'
+        : 'The AI model could not load. Check the AI service logs and restart it.',
+    };
+  } catch {
+    return { state: 'unavailable', model_loaded: false, device: null,
+      message: 'Cannot reach the AI readiness service. Start or restart the AI service.' };
+  }
 }
 
 /**
@@ -27,6 +53,7 @@ async function callAIPipeline(userPrompt, schemaJson, connectionId, opts = {}) {
     connection_id: connectionId,
   };
   if (opts.synonyms) body.synonyms = opts.synonyms;
+  if (opts.conversationContext?.length) body.conversation_context = opts.conversationContext;
 
   const response = await axios.post(
     `${process.env.AI_SERVICE_URL}/pipeline/run`,
@@ -42,4 +69,14 @@ async function callAIPipeline(userPrompt, schemaJson, connectionId, opts = {}) {
   return response.data;
 }
 
-module.exports = { callAIPipeline, timeoutMs, DEFAULT_TIMEOUT_MS };
+async function getRecommendations(metadata) {
+  const response = await axios.post(`${process.env.AI_SERVICE_URL}/recommendations`, metadata, {
+    headers: { 'x-service-key': process.env.AI_SERVICE_SECRET },
+    timeout: 12000,
+    maxContentLength: 32768,
+    maxBodyLength: 512000,
+  });
+  return response.data;
+}
+
+module.exports = { callAIPipeline, getModelStatus, timeoutMs, DEFAULT_TIMEOUT_MS, getRecommendations };

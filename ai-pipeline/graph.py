@@ -1,4 +1,5 @@
 import time
+import asyncio
 from typing import TypedDict, Optional
 
 from langgraph.graph import StateGraph, END
@@ -7,9 +8,19 @@ import llm_fallback
 from agents import generator_agent
 from schema_linker import link_schema, plan_query, CLARIFY_THRESHOLD
 from validator import validate_sql
+from intent_safety import write_request_reason
+from sql_repair import repair_time_grain
+import hybrid_intent
+from semantic_router import route as semantic_route
+from semantic_sql import check_requirements
+from simple_aggregate import rule_aggregate_interpretation, repair_metric_owner
+from local_inference import InferenceControl, InferenceTimeout, InferenceBusy, inference_control, budget_seconds
 
 # ── Pipeline ──────────────────────────────────────────────────────────────────
 # Local-first: zero external calls on the default path.
+# HYBRID_INTENT=on adds bounded local structured interpretation inside linker
+# for incomplete/complex requests; simple requests retain the path below.
+# See docs/HYBRID_INTENT.md for routing, schema expansion and semantic SQL checks.
 #
 #   linker ──(confidence < 0.70)──────────────────────────────▶ END  CLARIFY
 #     │
@@ -53,6 +64,10 @@ class PipelineState(TypedDict, total=False):
     status:          str                 # RUNNING | APPROVED | CLARIFY | BLOCKED | FAILED | ERROR
     clarify_message: Optional[str]
     error:           Optional[str]
+    interpretation:  Optional[dict]
+    semantic_diagnostics: Optional[dict]
+    conversation_context: list
+    error_code: Optional[str]
 
 
 def _ms(started: float) -> int:
@@ -64,6 +79,12 @@ def _stage(state: PipelineState, stage: str, latency_ms: int, payload: dict) -> 
 
 
 def _error(state: PipelineState, where: str, exc: Exception) -> dict:
+    if isinstance(exc, InferenceTimeout):
+        return {'status': 'ERROR', 'error_code': 'AI_GENERATION_TIMEOUT',
+                'error': 'Local SQL generation exceeded its time budget. No query was executed.'}
+    if isinstance(exc, InferenceBusy):
+        return {'status': 'ERROR', 'error_code': 'AI_MODEL_BUSY',
+                'error': 'The local AI model is busy finishing another request. Please wait before retrying.'}
     msg = str(exc) or type(exc).__name__
     return {'status': 'ERROR', 'error': f"{where} failed: {msg}"}
 
@@ -75,6 +96,18 @@ def _public_plan(plan: dict) -> dict:
 # ── Node Functions ───────────────────────────────────────
 async def node_linker(state: PipelineState) -> dict:
     started = time.perf_counter()
+    reason = write_request_reason(state['user_prompt'])
+    if reason:
+        intent = {'intent': 'WRITE', 'confidence': 1.0}
+        return {
+            'intent': intent, 'status': 'BLOCKED', 'error': reason,
+            'validation': {'status': 'BLOCKED', 'sql': None, 'errors': [reason],
+                           'trace': ['Explicit write request rejected before SQL generation.']},
+            'reasoning_trace': [reason],
+            'stages': _stage(state, 'INTENT', _ms(started), intent) + [
+                {'stage': 'BLOCKED', 'latency_ms': 0,
+                 'payload': {'sql': None, 'errors': [reason], 'source': 'request'}}],
+        }
     try:
         intent = link_schema(state['user_prompt'], state['schema_json'], state.get('synonyms'))
     except Exception as e:
@@ -96,13 +129,73 @@ async def node_linker(state: PipelineState) -> dict:
     if (intent.get('confidence') or 0) < CLARIFY_THRESHOLD:
         update['status'] = 'CLARIFY'
         update['clarify_message'] = intent.get('ambiguity_hint') or 'Please rephrase your question.'
+    if hybrid_intent.enabled():
+        # Cross-table name ambiguity is already explicit; never let a model guess it away.
+        if intent.get('ambiguous'):
+            update['error_code'] = 'SCHEMA_AMBIGUITY'
+        else:
+            decision = semantic_route(state['user_prompt'], intent)
+            diagnostics = {'path': 'model' if decision.needs_model else 'rules',
+                           'reason_codes': list(decision.reasons),
+                           'schema_match_coverage': intent['schema_match_coverage'],
+                           'model_calls': 0, 'expansions': 0}
+            if decision.needs_model:
+                outcome = await hybrid_intent.interpret(state['user_prompt'], state['schema_json'], intent,
+                                                       state.get('conversation_context'))
+                diagnostics = outcome['diagnostics']
+                update['error_code'] = None if outcome['status'] == 'READY' else outcome['code']
+                if outcome['status'] == 'READY':
+                    ir = outcome['interpretation']
+                    update.update(status='RUNNING', clarify_message=None, interpretation=ir)
+                    update['intent'] = {**intent, 'intent': ir['intent'], 'tables': outcome['tables'],
+                                        'operations': [m['aggregation'] for m in ir['metrics']],
+                                        'semantic_complete': True, 'interpretation_source': 'local_model'}
+                    dimensions = ir.get('dimensions') or []
+                    temporal = next((d for d in dimensions if d.get('grain')), None)
+                    update['intent'].update(
+                        target_metric=next((m['column'] for m in ir['metrics'] if m.get('column')), None),
+                        group_columns=[d['column'] for d in dimensions if not d.get('grain')],
+                        grouping_dimension=dimensions[0]['column'] if dimensions else None,
+                        limit=ir.get('limit'), time_grain=temporal['grain'] if temporal else None,
+                        time_column=temporal['column'] if temporal else None, time_filter=None)
+                elif outcome['status'] == 'CLARIFY':
+                    update.update(status='CLARIFY', clarify_message=outcome['message'])
+                else:
+                    update.update(status='ERROR', error=outcome['message'])
+            else:
+                update['intent'] = {**intent, 'semantic_complete': True, 'interpretation_source': 'rules'}
+                # Rules already found the metric/dimension: give that meaning to the
+                # SQL generator and semantic validator too, without another model call.
+                update['interpretation'] = rule_aggregate_interpretation(state['user_prompt'], intent, state['schema_json'])
+            update['semantic_diagnostics'] = diagnostics
+            # Use the existing audit event type, with bounded metadata only.
+            update['stages'] = update['stages'] + [{'stage': 'INTENT', 'latency_ms': diagnostics.get('latency_ms', 0),
+                                                    'payload': {'hybrid': diagnostics}}]
+    else:
+        # Disabling model interpretation does not discard deterministic fixes:
+        # known simple aggregate metrics still guide generation and safe repair.
+        rule_ir = rule_aggregate_interpretation(state['user_prompt'], intent, state['schema_json'])
+        if rule_ir:
+            update['interpretation'] = rule_ir
+            update['intent'] = {**intent, 'interpretation_source': 'rules'}
+        diagnostics = {'path': 'rules', 'reason_codes': ['AI_INTENT_DISABLED'],
+                       'schema_match_coverage': intent.get('schema_match_coverage', intent.get('confidence', 0)),
+                       'model_calls': 0, 'expansions': 0}
+        update['semantic_diagnostics'] = diagnostics
+        update['stages'][-1]['payload']['interpretation_source'] = 'rules'
+        update['stages'][-1]['payload']['hybrid'] = diagnostics
     return update
 
 
 async def node_planner(state: PipelineState) -> dict:
     started = time.perf_counter()
     try:
-        plan = plan_query(state['intent'], state['schema_json'])
+        planning_schema = hybrid_intent.metadata_only(state['schema_json']) if state.get('interpretation') else state['schema_json']
+        plan = plan_query(state['intent'], planning_schema)
+        if state.get('interpretation') and not plan.get('has_schema_issue'):
+            # Legacy planner prose cannot express DISTINCT, HAVING or scoped metrics.
+            # The validated structured interpretation guides generation instead.
+            plan['plan_steps'] = ['Use the validated structured interpretation and declared foreign-key paths.']
     except Exception as e:
         return _error(state, 'Query planning', e)
 
@@ -120,8 +213,18 @@ async def node_planner(state: PipelineState) -> dict:
 
 
 async def _generate(state: PipelineState, correction: Optional[dict]) -> dict:
-    return await generator_agent.run_generator_agent(
+    if state.get('interpretation'):
+        correction = {**(correction or {}), 'interpretation': state['interpretation'],
+                      'interpretation_source': (state.get('intent') or {}).get('interpretation_source')}
+    result = await generator_agent.run_generator_agent(
         state['user_prompt'], state.get('pruned_schema') or state['schema_json'], correction)
+    sql, repairs = repair_time_grain(result['sql'], state.get('intent') or {}, state['schema_json'])
+    if state.get('interpretation') and (state.get('intent') or {}).get('interpretation_source') == 'rules':
+        sql, metric_repairs = repair_metric_owner(sql, state['interpretation'], state['schema_json'])
+        repairs += metric_repairs
+    if repairs:
+        result = {**result, 'sql': sql, 'repairs': list(result.get('repairs') or []) + repairs}
+    return result
 
 
 async def node_generator(state: PipelineState) -> dict:
@@ -145,6 +248,20 @@ async def node_generator(state: PipelineState) -> dict:
 async def node_corrector(state: PipelineState) -> dict:
     last = state['attempts'][-1]
     correction = {'previous_sql': last['sql'], 'errors': last['errors']}
+    tables = (state.get('plan') or {}).get('tables') or []
+    if tables:
+        hint = 'Use only these real tables: ' + ', '.join(tables) + '.'
+        date_column = (state.get('intent') or {}).get('time_column')
+        if date_column:
+            hint += (f' Derive calendar values from {date_column} with PostgreSQL '
+                     "DATE_TRUNC or EXTRACT; do not invent a calendar or months table.")
+        metric_column = (state.get('intent') or {}).get('target_metric')
+        if metric_column:
+            hint += f' The metric column is {metric_column}; do not move it to a different table.'
+        joins = (state.get('plan') or {}).get('joins') or []
+        if joins:
+            hint += ' Declared join conditions: ' + '; '.join(joins) + '.'
+        correction['schema_hint'] = hint
     try:
         result = await _generate(state, correction)
     except Exception as e:
@@ -203,6 +320,12 @@ async def node_validator(state: PipelineState) -> dict:
     pending = state['pending']
     try:
         validation = validate_sql(pending['sql'], state['schema_json'])
+        if validation['status'] == 'APPROVED' and state.get('interpretation'):
+            errors, performed = check_requirements(validation['sql'], state['interpretation'], state['schema_json'])
+            validation['trace'] = list(validation.get('trace') or []) + [
+                'Structured requirement checks: ' + ', '.join(performed) + '.']
+            if errors:
+                validation.update(status='FIXABLE', errors=errors)
     except Exception as e:
         return _error(state, 'Validation', e)
     latency = _ms(started)
@@ -271,7 +394,7 @@ def route_after_validation(state: PipelineState) -> str:
         return 'end'
     if len(state.get('attempts', [])) < MAX_ATTEMPTS:
         return 'retry'
-    if not state.get('fallback_used') and llm_fallback.is_enabled():
+    if (state.get('intent') or {}).get('interpretation_source') != 'local_model' and not state.get('fallback_used') and llm_fallback.is_enabled():
         return 'fallback'
     return 'failed'
 
@@ -303,7 +426,8 @@ pipeline = build_graph()
 
 
 # ── Entry point called from main.py ──────────────────────
-async def run_pipeline(user_prompt: str, schema_json: dict, synonyms: Optional[dict] = None) -> dict:
+async def run_pipeline(user_prompt: str, schema_json: dict, synonyms: Optional[dict] = None,
+                       conversation_context: Optional[list] = None) -> dict:
     started = time.perf_counter()
     initial_state: PipelineState = {
         'user_prompt': user_prompt, 'schema_json': schema_json or {}, 'synonyms': synonyms or None,
@@ -311,11 +435,21 @@ async def run_pipeline(user_prompt: str, schema_json: dict, synonyms: Optional[d
         'attempts': [], 'stages': [], 'reasoning_trace': [], 'external_calls': 0,
         'fallback_used': False, 'pending': None, 'status': 'RUNNING',
         'clarify_message': None, 'error': None,
+        'interpretation': None, 'semantic_diagnostics': None, 'conversation_context': conversation_context or [],
+        'error_code': None,
     }
+    control = InferenceControl(budget_seconds('PIPELINE_TIMEOUT_SECONDS', 150, 165))
+    context_token = inference_control.set(control)
     try:
-        final = await pipeline.ainvoke(initial_state)
+        final = await asyncio.wait_for(pipeline.ainvoke(initial_state), timeout=control.remaining())
+    except TimeoutError:
+        final = {**initial_state, 'status': 'ERROR', 'error_code': 'AI_GENERATION_TIMEOUT',
+                 'error': 'The AI request exceeded its total time budget. No query was executed.'}
     except Exception as e:                                # graph-level failure: still a clean response
         final = {**initial_state, **_error(initial_state, 'Pipeline', e)}
+    finally:
+        control.cancelled.set()
+        inference_control.reset(context_token)
 
     status = final.get('status')
     if status == 'RUNNING':                               # should be unreachable; never report RUNNING
@@ -334,6 +468,8 @@ async def run_pipeline(user_prompt: str, schema_json: dict, synonyms: Optional[d
         'stages':          final.get('stages') or [],
         'clarify_message': final.get('clarify_message'),
         'error':           final.get('error'),
+        'error_code':      final.get('error_code'),
+        'semantic_diagnostics': final.get('semantic_diagnostics'),
         'external_calls':  final.get('external_calls', 0),
         'timings':         {'total_ms': _ms(started), 'generation_ms': generation_ms},
     }

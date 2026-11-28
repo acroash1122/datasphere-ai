@@ -1,13 +1,15 @@
 # SDD update kit (plan step 7.3)
 
-Replacement text for the SDD Word document, checked against the code at commit
-`43bb3f3` (15 October 2026). Nothing here changes the code.
+Replacement text for the SDD Word document. Refreshed against the current working
+tree on 16–17 October 2026, including measured test counts, the direct model baseline
+and the final complete 50-question pipeline evaluation (74% execution accuracy).
+The source SDD PDF is not modified by this kit.
 
 | File | What it is |
 |---|---|
 | [SDD_ALIGNMENT.md](SDD_ALIGNMENT.md) | The plan's SDD alignment checklist (items A to L) plus further contradictions found (M). Each entry gives the SDD location, the problem, the replacement text and the code it was checked against. |
 | [SDD_4_2_RESULTS.md](SDD_4_2_RESULTS.md) | A full replacement for Section 4.2 (Training Results & Model Evaluation) with the real training run and the real pipeline evaluation. |
-| [SDD_CHAPTER5_TESTS.md](SDD_CHAPTER5_TESTS.md) | A full replacement for Chapter 5 (Testing and Evaluation), built only from tests that exist and pass (797 tests in four suites). |
+| [SDD_CHAPTER5_TESTS.md](SDD_CHAPTER5_TESTS.md) | Chapter 5 replacement: 922 passing tests in four suites, with real/mocked boundaries and fresh-clone skip limitations. |
 | [fig_loss_curve.png](fig_loss_curve.png) | Figure 4.1: training and evaluation loss (300 dpi, white background). |
 | [make_loss_curve.py](make_loss_curve.py) | Regenerates the figure from `ai-pipeline/output/checkpoint-875/trainer_state.json`: `ai-pipeline/venv/Scripts/python.exe docs/sdd/make_loss_curve.py` (needs matplotlib, installed in that venv). |
 
@@ -53,5 +55,5 @@ Work through the SDD from front to back:
    says so) or lower them.
 4. **Figure numbers**: Section 4.5 already uses Figures 4.1 to 4.7; renumber either the
    screenshots or the new loss-curve figure (see SDD_4_2_RESULTS.md).
-5. **Re-run the tests before pasting Chapter 5**: other work was in progress on the
-   backend and the training kit when the counts were taken, so the counts will change.
+5. **Re-run the tests before pasting Chapter 5** with root `npm.cmd run verify` if code
+   changes after the 16 October run. Keep its pytest skip summary.

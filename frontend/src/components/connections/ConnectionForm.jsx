@@ -17,7 +17,7 @@ const EMPTY = {
 };
 
 const inputCls = `w-full bg-dark-900/80 border border-dark-600 rounded-xl px-4 py-2.5
-                  text-dark-100 placeholder-dark-500 focus:border-primary-500 transition-all`;
+                  text-dark-100 placeholder:text-muted focus:border-primary-500 transition-all`;
 
 function Field({ id, label, className = '', children }) {
   return (
@@ -28,7 +28,7 @@ function Field({ id, label, className = '', children }) {
   );
 }
 
-export default function ConnectionForm({ initial = null, saving = false, onSubmit, onCancel, submitLabel }) {
+export default function ConnectionForm({ initial = null, saving = false, onSubmit, onCancel, submitLabel, descriptionId }) {
   const isEdit = !!initial;
   const [form, setForm] = useState(() => (initial ? {
     connection_name: initial.connection_name || '',
@@ -73,8 +73,8 @@ export default function ConnectionForm({ initial = null, saving = false, onSubmi
   const id = (name) => `${isEdit ? 'edit' : 'new'}-${name}`;
 
   return (
-    <form onSubmit={handleSubmit} className="grid grid-cols-2 gap-4" data-testid="connection-form">
-      <Field id={id('connection_name')} label="Connection Name" className="col-span-2">
+    <form onSubmit={handleSubmit} aria-describedby={descriptionId} className="grid grid-cols-1 sm:grid-cols-2 gap-4" data-testid="connection-form">
+      <Field id={id('connection_name')} label="Connection Name" className="col-span-1 sm:col-span-2">
         <input id={id('connection_name')} type="text" name="connection_name" value={form.connection_name}
                onChange={handleChange} required maxLength={255} className={inputCls}
                placeholder="e.g. Sales Demo DB" />
@@ -101,17 +101,17 @@ export default function ConnectionForm({ initial = null, saving = false, onSubmi
                autoComplete="off" />
       </Field>
 
-      <Field id={id('db_password')} label="Password" className="col-span-2">
+      <Field id={id('db_password')} label="Password" className="col-span-1 sm:col-span-2">
         <input id={id('db_password')} type="password" name="db_password" value={form.db_password}
                onChange={handleChange} required={!isEdit} className={inputCls} autoComplete="new-password"
                placeholder={isEdit ? 'Leave blank to keep the current password' : 'Database password'} />
       </Field>
 
       {/* SSL toggle */}
-      <div className="col-span-2 flex items-center justify-between rounded-xl bg-dark-900/50 border border-dark-700/50 px-4 py-3">
+      <div className="col-span-1 sm:col-span-2 flex items-center justify-between gap-3 rounded-xl bg-dark-900/50 border border-dark-700/50 px-4 py-3">
         <div>
           <p className="text-sm font-medium text-dark-200">Require SSL</p>
-          <p className="text-xs text-dark-500">
+          <p className="text-xs text-muted">
             Needed by cloud providers (Supabase, Neon, RDS…). Turned on automatically for their hosts.
           </p>
         </div>
@@ -123,11 +123,11 @@ export default function ConnectionForm({ initial = null, saving = false, onSubmi
         </button>
       </div>
 
-      <p className="col-span-2 text-xs text-dark-500">
+      <p className="col-span-1 sm:col-span-2 text-xs text-muted">
         The connection is tested before it is saved. Use a read-only role (e.g. <span className="font-mono">datasphere_ro</span>).
       </p>
 
-      <div className="col-span-2 flex gap-3 justify-end">
+      <div className="col-span-1 sm:col-span-2 flex flex-col-reverse sm:flex-row gap-3 justify-end">
         {onCancel && <button type="button" onClick={onCancel} disabled={saving} className="btn-secondary">Cancel</button>}
         <button type="submit" disabled={saving} className="btn-primary disabled:opacity-50">
           {saving ? 'Testing connection...' : submitLabel || (isEdit ? 'Test & Save' : 'Connect & Extract Schema')}

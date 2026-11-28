@@ -23,9 +23,9 @@ The laptop has no GPU, so only the data preparation and the scoring run there.
 | `requirements-train.txt` | pip packages for Colab. |
 | `tests/test_retrain_kit.py` | pytest checks. No model or GPU needed. |
 
-The three generated `.jsonl` files can be rebuilt with the commands below. `.gitignore` lists only
-`train.jsonl` and `valid.jsonl`, so `train_v2.jsonl` (9.3 MB), `valid_v2.jsonl` and
-`pg_train.jsonl` (10.7 MB) **are not ignored**. To keep them out of git, add them to `.gitignore`.
+The three generated `.jsonl` files can be rebuilt with the commands below.
+`train.jsonl`, `valid.jsonl`, `train_v2.jsonl`, `valid_v2.jsonl`, `pg_train.jsonl`, and
+training runs are ignored by Git. Frozen test sets and their checksum manifest remain tracked.
 
 ## 1. Prepare on the laptop
 

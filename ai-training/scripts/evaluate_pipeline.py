@@ -53,7 +53,7 @@ WHERE con.contype IN ('p', 'f')
 def extract_schema_json(dsn: str) -> dict:
     """Backend cached-schema shape: {tables:[{name, columns:[{name,type,...}]}]}."""
     import psycopg
-    with psycopg.connect(dsn) as conn:
+    with psycopg.connect(dsn, connect_timeout=10) as conn:
         cols = conn.execute(SCHEMA_SQL).fetchall()
         keys = conn.execute(KEYS_SQL).fetchall()
     pks = {(t, c) for kind, t, c, _, _ in keys if kind == "p"}
@@ -157,22 +157,34 @@ def main(argv=None):
     p.add_argument("--checkpoint", default=str(DEFAULT_CHECKPOINT))
     p.add_argument("--test-file", default=str(DEFAULT_TEST_FILES["pg"]))
     p.add_argument("--max-samples", type=int, default=0)
+    p.add_argument("--ids", help="comma-separated frozen question IDs for a focused regression run")
     p.add_argument("--pg-dsn", default=os.getenv("EVAL_PG_DSN", DEFAULT_PG_DSN))
     p.add_argument("--dtype", choices=("bfloat16", "float32"), default="bfloat16")
     p.add_argument("--mock-generator", action="store_true", help="gold SQL as model output (no model)")
+    p.add_argument("--offline", action="store_true", help="use cached model files only; never contact Hugging Face")
     p.add_argument("--output", default=None)
     p.add_argument("--quiet", action="store_true")
     args = p.parse_args(argv)
 
     if args.prompt_style:
         os.environ["PROMPT_STYLE"] = args.prompt_style
-    os.environ.setdefault("LLM_FALLBACK", "off")
+    # Benchmarks are local-only, even when the caller's shell enables fallback.
+    os.environ["LLM_FALLBACK"] = "off"
+    if args.offline:
+        os.environ["HF_HUB_OFFLINE"] = "1"
+        os.environ["TRANSFORMERS_OFFLINE"] = "1"
     os.environ["ADAPTER_PATH"] = str(Path(args.checkpoint).resolve())
     os.environ["MODEL_DTYPE"] = args.dtype
     if str(PIPELINE_DIR) not in sys.path:
         sys.path.insert(0, str(PIPELINE_DIR))
 
     records = load_records(Path(args.test_file), args.max_samples)
+    if args.ids:
+        wanted = {value.strip() for value in args.ids.split(',') if value.strip()}
+        unknown = wanted - {r['id'] for r in records}
+        if not wanted or unknown:
+            p.error('Unknown or empty question IDs: ' + ', '.join(sorted(unknown)))
+        records = [r for r in records if r['id'] in wanted]
     schema_json = extract_schema_json(args.pg_dsn)
     if args.mock_generator:
         install_mock_generator(records)
@@ -193,6 +205,7 @@ def main(argv=None):
     report = {
         "meta": {"prompt_style": style, "checkpoint": os.environ["ADAPTER_PATH"], "device": device,
                  "test_file": str(Path(args.test_file).resolve()), "llm_fallback": os.getenv("LLM_FALLBACK"),
+                 "selected_ids": [r['id'] for r in records] if args.ids else None,
                  "wall_time_s": round(time.perf_counter() - started, 1),
                  "created_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")},
         "summary": summarise(rows), "results": rows,

@@ -1,6 +1,7 @@
 const { types }         = require('pg');
 const { connectClient } = require('./poolRegistry');
 const { isSqlState }    = require('../utils/execErrors');
+const { DEFAULT_TIMEOUT_MS, resolveTimeoutMs } = require('../utils/statementTimeout');
 
 /**
  * Read-only execution of APPROVED SQL on a user database (plan Phase 5 / 5.1).
@@ -23,8 +24,6 @@ const { isSqlState }    = require('../utils/execErrors');
  * validator's verdict — never SQL from the client.
  */
 const ROW_CAP = 1000;
-const DEFAULT_TIMEOUT_MS = 30000;
-const MAX_TIMEOUT_MS     = 10 * 60 * 1000;
 
 // Column kinds by type OID — exactly what the chart recommender needs
 const NUMERIC  = new Set([20, 21, 23, 700, 701, 1700]);  // int8, int2, int4, float4, float8, numeric
@@ -57,12 +56,8 @@ const chartTypes = {
   getTypeParser: (oid, format) => PARSERS[oid] || types.getTypeParser(oid, format),
 };
 
-function resolveTimeoutMs(override) {
-  const raw = override ?? process.env.EXEC_STATEMENT_TIMEOUT_MS ?? DEFAULT_TIMEOUT_MS;
-  const ms  = Number(raw);
-  if (!Number.isInteger(ms) || ms <= 0 || ms > MAX_TIMEOUT_MS) return DEFAULT_TIMEOUT_MS;
-  return ms;
-}
+// resolveTimeoutMs() lives in utils/statementTimeout.js (the pool registry
+// derives its client-side query_timeout from the same value)
 
 async function executeReadOnly(conn, approvedSql, { statementTimeoutMs } = {}) {
   if (typeof approvedSql !== 'string' || approvedSql.trim() === '') {

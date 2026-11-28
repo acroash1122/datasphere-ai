@@ -24,6 +24,8 @@ const EVENT_TYPES = [
   'ROLE_CHANGED', 'USER_CREATED', 'USER_DELETED', 'USER_STATUS_CHANGED', 'CONNECTION_CREATED',
   'CONNECTION_UPDATED', 'CONNECTION_DELETED', 'SCHEMA_REFRESHED', 'INSIGHT_SAVED', 'INSIGHT_DELETED',
   'WORKSPACE_CREATED',
+  'INVITATION_CREATED', 'INVITATION_RESENT', 'INVITATION_REVOKED', 'INVITATION_ACCEPTED',
+  'INVITATION_EMAIL_ACCEPTED', 'INVITATION_EMAIL_FAILED',
 ];
 const SEVERITIES = ['INFO', 'WARN', 'SECURITY', 'ERROR'];
 
@@ -121,19 +123,19 @@ function TraceDrawer({ traceId, onClose }) {
                   ${e.severity === 'SECURITY' ? 'bg-red-400' : e.severity === 'ERROR' ? 'bg-orange-400'
                     : e.severity === 'WARN' ? 'bg-amber-400' : 'bg-primary-400'}`} />
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs text-dark-500 font-mono">{i + 1}.</span>
+                  <span className="text-xs text-muted font-mono">{i + 1}.</span>
                   <span className="text-sm font-semibold text-dark-100">{STAGE_LABEL[e.event_type] || e.event_type}</span>
-                  <span className="text-[11px] font-mono text-dark-500">{e.event_type}</span>
+                  <span className="text-[11px] font-mono text-muted">{e.event_type}</span>
                   <SeverityChip severity={e.severity} />
-                  {typeof e.latency_ms === 'number' && <span className="text-xs text-dark-500">{e.latency_ms.toLocaleString('en-US')} ms</span>}
-                  <span className="text-xs text-dark-600 ml-auto">{formatDateTime(e.created_at)}</span>
+                  {typeof e.latency_ms === 'number' && <span className="text-xs text-muted">{e.latency_ms.toLocaleString('en-US')} ms</span>}
+                  <span className="text-xs text-muted ml-auto">{formatDateTime(e.created_at)}</span>
                 </div>
                 {e.payload?.sql && (
                   <pre className="mt-2 bg-dark-950 border border-dark-700/50 rounded-lg p-2.5 text-xs text-blue-300 font-mono whitespace-pre-wrap">{e.payload.sql}</pre>
                 )}
                 {e.payload && Object.keys(e.payload).length > 0 && (
                   <details className="mt-2" open={e.event_type === 'BLOCKED' || e.severity === 'SECURITY'}>
-                    <summary className="cursor-pointer text-xs text-dark-500 hover:text-dark-300">Payload</summary>
+                    <summary className="cursor-pointer text-xs text-muted hover:text-dark-300">Payload</summary>
                     <pre className="mt-1 bg-dark-950/70 border border-dark-700/50 rounded-lg p-2.5 text-xs text-dark-300 font-mono whitespace-pre-wrap break-all"
                          data-testid="trace-payload">{JSON.stringify(e.payload, null, 2)}</pre>
                   </details>
@@ -209,28 +211,28 @@ export default function AuditPage() {
   const activeFilters = Object.values(filters).some(Boolean);
 
   const inputCls = `w-full bg-dark-900/80 border border-dark-600 rounded-lg px-3 py-2 text-sm
-                    text-dark-100 placeholder-dark-500 focus:border-primary-500 transition-all`;
+                    text-dark-100 placeholder:text-muted focus:border-primary-500 transition-all`;
 
   return (
     <div className="space-y-6 animate-fade-in">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="page-header">
         <div>
           <h1 className="text-2xl font-bold text-dark-100">Audit Log</h1>
           <p className="text-dark-400 text-sm mt-1">
             Append-only record of every question, validation, execution and admin action in this workspace
           </p>
         </div>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-2">
           <button type="button" onClick={quickSecurity} className="btn-secondary !text-red-300">Security events</button>
           <button type="button" onClick={handleExport} disabled={exporting} className="btn-primary disabled:opacity-50">
-            {exporting ? 'Exporting...' : '⬇ Export CSV'}
+            {exporting ? 'Exporting...' : 'Export CSV'}
           </button>
         </div>
       </div>
 
       {/* Filters */}
-      <form onSubmit={apply} className="card !p-4 grid grid-cols-2 lg:grid-cols-6 gap-3 items-end" data-testid="audit-filters">
+      <form onSubmit={apply} className="card !p-4 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6 gap-3 items-end" data-testid="audit-filters">
         <div>
           <label htmlFor="f-event" className="block text-xs text-dark-400 mb-1">Event type</label>
           <select id="f-event" name="event_type" value={draft.event_type} onChange={setField} className={inputCls}>
@@ -265,7 +267,7 @@ export default function AuditPage() {
           <input id="f-trace" type="text" name="trace_id" value={draft.trace_id} onChange={setField}
                  placeholder="uuid" className={`${inputCls} font-mono`} />
         </div>
-        <div className="col-span-2 lg:col-span-6 flex justify-end gap-3">
+        <div className="col-span-1 sm:col-span-2 xl:col-span-3 2xl:col-span-6 flex justify-end gap-3">
           {activeFilters && <button type="button" onClick={reset} className="btn-secondary !py-2">Reset</button>}
           <button type="submit" className="btn-primary !py-2">Apply filters</button>
         </div>
@@ -283,12 +285,12 @@ export default function AuditPage() {
           </span>
           {loading && <span className="animate-pulse">Loading…</span>}
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+        <div className="table-scroll" tabIndex={0} role="region" aria-label="Audit events">
+          <table className="w-full min-w-[840px] text-sm"><caption className="sr-only">Workspace audit events</caption>
             <thead>
               <tr className="border-b border-dark-700/40">
                 {['Time', 'Event', 'Severity', 'User', 'Trace', 'Latency', 'Details'].map(h => (
-                  <th key={h} className="text-left px-4 py-3 text-xs font-semibold text-dark-400 uppercase tracking-wider whitespace-nowrap">{h}</th>
+                  <th scope="col" key={h} className="text-left px-4 py-3 text-xs font-semibold text-dark-400 uppercase tracking-wider whitespace-nowrap">{h}</th>
                 ))}
               </tr>
             </thead>

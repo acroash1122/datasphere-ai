@@ -1,3 +1,4 @@
+import Icon from '../components/shared/Icon';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useAuth, PERMISSIONS } from '../context/AuthContext';
@@ -100,7 +101,7 @@ export default function SchemaPage() {
   return (
     <div className="space-y-6 animate-fade-in">
       {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="page-header">
         <div>
           <h1 className="text-2xl font-bold text-dark-100">
             {connection ? connection.connection_name : 'Database Schema'}
@@ -108,11 +109,11 @@ export default function SchemaPage() {
           <p className="text-dark-400 text-sm mt-1">
             {connection && <span className="font-mono">{connection.database_name} · </span>}
             {tableCount} table{tableCount === 1 ? '' : 's'}
-            <span className="text-dark-600"> · </span>
+            <span className="text-muted"> · </span>
             <span title={formatDateTime(lastSynced)} data-testid="last-synced">last synced {timeAgo(lastSynced)}</span>
           </p>
         </div>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-2 w-full sm:w-auto">
           <Link to="/connections" className="btn-secondary">← Back</Link>
           {canRefresh && (
             <button onClick={handleRefresh} disabled={refreshing} className="btn-secondary disabled:opacity-50">
@@ -120,19 +121,19 @@ export default function SchemaPage() {
             </button>
           )}
           {canAsk && (
-            <Link to={`/chat?connection=${id}`} className="btn-primary">💬 Query with AI</Link>
+            <Link to={`/chat?connection=${id}`} className="btn-primary">Query with AI</Link>
           )}
         </div>
       </div>
 
       {/* Toolbar */}
       {tableCount > 0 && (
-        <div className="flex items-center gap-3">
+        <div className="schema-toolbar">
           <input type="search" value={filter} onChange={e => setFilter(e.target.value)}
             placeholder="Filter tables or columns…" aria-label="Filter tables or columns"
             className="flex-1 max-w-sm bg-dark-800 border border-dark-600 rounded-xl px-4 py-2 text-sm
-                       text-dark-200 placeholder-dark-500 focus:border-primary-500 transition-all" />
-          <button type="button" onClick={toggleAll} className="text-xs text-dark-400 hover:text-dark-200">
+                       text-dark-200 placeholder:text-muted focus:border-primary-500 transition-all" />
+          <button type="button" onClick={toggleAll} className="btn-secondary !text-xs">
             {allOpen ? 'Collapse all' : 'Expand all'}
           </button>
         </div>
@@ -151,29 +152,29 @@ export default function SchemaPage() {
           return (
             <div key={table.name} className="card !p-0 overflow-hidden" data-testid="schema-table">
               <button onClick={() => toggle(table.name)} aria-expanded={!!expanded[table.name]}
-                className="w-full flex items-center justify-between px-5 py-4 hover:bg-dark-700/30 transition-colors">
-                <div className="flex items-center gap-3 flex-wrap">
-                  <span className="text-primary-400">📋</span>
-                  <span className="font-semibold text-dark-100 font-mono">{table.name}</span>
-                  <span className="text-xs bg-dark-700 text-dark-300 px-2 py-0.5 rounded-full">{table.columns?.length || 0} cols</span>
+                className="schema-heading">
+                <div className="flex items-center gap-2 flex-wrap min-w-0 text-left">
+                  <Icon name="database" className="text-primary-300" size={18} />
+                  <span className="font-semibold text-dark-100 font-mono [overflow-wrap:anywhere] min-w-0">{table.name}</span>
+                  <span className="schema-meta">{table.columns?.length || 0} columns</span>
                   {typeof table.row_count === 'number' && (
-                    <span className="text-xs bg-dark-700 text-dark-300 px-2 py-0.5 rounded-full" title="Approximate (pg statistics)">
+                    <span className="schema-meta" title="Approximate (pg statistics)">
                       ~{formatCount(table.row_count)} rows
                     </span>
                   )}
                   {pkCount > 0 && <span className="text-xs text-amber-400/80">{pkCount} PK</span>}
                   {fkCount > 0 && <span className="text-xs text-blue-400/80">{fkCount} FK</span>}
                 </div>
-                <span className={`text-dark-400 transition-transform ${expanded[table.name] ? 'rotate-180' : ''}`}>▼</span>
+                <span className={`text-dark-400 transition-transform ${expanded[table.name] ? 'rotate-180' : ''}`} aria-hidden="true">⌄</span>
               </button>
               {expanded[table.name] && (
-                <div className="border-t border-dark-700/50 animate-fade-in overflow-x-auto">
-                  <table className="w-full text-sm">
+                <div className="table-scroll border-t border-dark-700/50 animate-fade-in" tabIndex={0} role="region" aria-label={`${table.name} columns`}>
+                  <table className="w-full min-w-[520px] text-sm"><caption className="sr-only">Columns in {table.name}</caption>
                     <thead><tr className="text-dark-400 text-xs uppercase">
-                      <th className="text-left px-5 py-3">Column</th>
-                      <th className="text-left px-5 py-3">Type</th>
-                      <th className="text-left px-5 py-3">Constraints</th>
-                      <th className="text-left px-5 py-3">References</th>
+                      <th scope="col" className="text-left px-5 py-3">Column</th>
+                      <th scope="col" className="text-left px-5 py-3">Type</th>
+                      <th scope="col" className="text-left px-5 py-3">Constraints</th>
+                      <th scope="col" className="text-left px-5 py-3">References</th>
                     </tr></thead>
                     <tbody>{table.columns?.map((col, i) => (
                       <tr key={col.name} className={`border-t border-dark-700/30 hover:bg-dark-700/20 ${i % 2 === 0 ? 'bg-dark-800/30' : ''}`}>

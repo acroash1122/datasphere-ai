@@ -1,0 +1,159 @@
+﻿ M .github/workflows/ci.yml
+ M .gitignore
+ M README.md
+ M ai-pipeline/README.md
+ M ai-pipeline/graph.py
+ M ai-pipeline/llm_fallback.py
+ M ai-pipeline/main.py
+ M ai-pipeline/nl2sql_service.py
+ M ai-pipeline/requirements-test.txt
+ M ai-pipeline/sql_repair.py
+ M ai-pipeline/tests/test_nl2sql_service.py
+ M ai-training/RETRAIN.md
+ M ai-training/reports/README.md
+ M ai-training/reports/eval_gold-as-pred_pg.json
+ M ai-training/reports/eval_gold-as-pred_spider.json
+ M ai-training/scripts/evaluate_pipeline.py
+ M ai-training/tests/test_evaluate_pipeline.py
+ M backend/.env.example
+ M backend/package-lock.json
+ M backend/package.json
+ M backend/src/app.js
+ M backend/src/controllers/ask.controller.js
+ M backend/src/controllers/auth.controller.js
+ M backend/src/controllers/connection.controller.js
+ M backend/src/controllers/insight.controller.js
+ M backend/src/controllers/user.controller.js
+ M backend/src/models/index.js
+ M backend/src/routes/ask.routes.js
+ M backend/src/routes/auth.routes.js
+ M backend/src/routes/connection.routes.js
+ M backend/src/routes/user.routes.js
+ M backend/src/services/aiPipeline.service.js
+ M backend/src/services/audit.service.js
+ M backend/src/services/connectionConfig.js
+ M backend/src/services/connectionTester.js
+ M backend/src/services/executor.service.js
+ M backend/src/services/poolRegistry.js
+ M backend/src/services/schemaExtractor.js
+ M backend/src/utils/execErrors.js
+ M backend/src/utils/redact.js
+ M backend/tests/audit.test.js
+ M backend/tests/auth.test.js
+ M backend/tests/connections.test.js
+ M backend/tests/execution.test.js
+ M backend/tests/helpers/fixtures.js
+ M backend/tests/legacy-migration.test.js
+ M backend/tests/ownership.test.js
+ M backend/tests/propagation.test.js
+ M backend/tests/rbac.test.js
+ M backend/tests/setup/env.js
+ M backend/tests/setup/globalSetup.js
+ M docs/API_CONTRACT.md
+ M docs/PROGRESS.md
+ M docs/sdd/README.md
+ M docs/sdd/SDD_4_2_RESULTS.md
+ M docs/sdd/SDD_ALIGNMENT.md
+ M docs/sdd/SDD_CHAPTER5_TESTS.md
+ M frontend/src/App.jsx
+ M frontend/src/__tests__/components.test.jsx
+ M frontend/src/__tests__/pages.audit.test.jsx
+ M frontend/src/__tests__/pages.chat.test.jsx
+ M frontend/src/__tests__/pages.helpers.jsx
+ M frontend/src/__tests__/pages.insights.test.jsx
+ M frontend/src/__tests__/pages.routing.test.jsx
+ M frontend/src/components/charts/ChartTypePicker.jsx
+ M frontend/src/components/charts/ChartView.jsx
+ M frontend/src/components/connections/ConnectionCard.jsx
+ M frontend/src/components/connections/ConnectionForm.jsx
+ M frontend/src/components/connections/PrivilegeWarning.jsx
+ M frontend/src/components/query/QueryResultCard.jsx
+ M frontend/src/components/query/ValidationPanel.jsx
+ M frontend/src/components/results/ResultsGrid.jsx
+ M frontend/src/components/shared/Drawer.jsx
+ M frontend/src/components/shared/LoadingSpinner.jsx
+ M frontend/src/components/shared/Modal.jsx
+ M frontend/src/components/shared/PinInsightModal.jsx
+ M frontend/src/components/shared/Sidebar.jsx
+ M frontend/src/components/shared/Toast.jsx
+ M frontend/src/index.css
+ M frontend/src/pages/AuditPage.jsx
+ M frontend/src/pages/ChatPage.jsx
+ M frontend/src/pages/ConnectionPage.jsx
+ M frontend/src/pages/InsightDetailPage.jsx
+ M frontend/src/pages/InsightsPage.jsx
+ M frontend/src/pages/LoginPage.jsx
+ M frontend/src/pages/RegisterPage.jsx
+ M frontend/src/pages/SchemaPage.jsx
+ M frontend/src/pages/UsersPage.jsx
+ M frontend/src/services/askService.js
+ M frontend/src/services/connectionService.js
+ M frontend/tailwind.config.js
+ M frontend/vite.config.js
+?? ai-pipeline/intent_safety.py
+?? ai-pipeline/recommendations.py
+?? ai-pipeline/tests/test_intent_safety.py
+?? ai-pipeline/tests/test_readiness.py
+?? ai-pipeline/tests/test_recommendations.py
+?? ai-pipeline/tests/test_time_repair.py
+?? ai-training/reports/eval_checkpoint-875_pg.json
+?? ai-training/reports/pipeline_checkpoint-875_chat_pg_final.json
+?? ai-training/reports/pipeline_checkpoint-875_chat_pg_literal_repairs.json
+?? ai-training/reports/pipeline_checkpoint-875_chat_pg_time_regression.json
+?? backend/jest.recommendations.config.cjs
+?? backend/src/config/roleLabels.js
+?? backend/src/controllers/conversation.controller.js
+?? backend/src/controllers/invitation.controller.js
+?? backend/src/controllers/recommendation.controller.js
+?? backend/src/middleware/rateLimits.js
+?? backend/src/migrations/0008-lowercase-emails.js
+?? backend/src/migrations/0009-chat-history.js
+?? backend/src/migrations/0010-user-invitations.js
+?? backend/src/models/Conversation.js
+?? backend/src/models/ConversationTurn.js
+?? backend/src/models/UserInvitation.js
+?? backend/src/routes/conversation.routes.js
+?? backend/src/routes/invitation.routes.js
+?? backend/src/services/conversation.service.js
+?? backend/src/services/conversationResponse.js
+?? backend/src/services/invitation.service.js
+?? backend/src/services/invitationEmail.js
+?? backend/src/services/recommendation.service.js
+?? backend/src/utils/email.js
+?? backend/src/utils/recommendationErrors.js
+?? backend/src/utils/statementTimeout.js
+?? backend/tests/ai-readiness.test.js
+?? backend/tests/conversations.test.js
+?? backend/tests/invitation-email.test.js
+?? backend/tests/invitations.test.js
+?? backend/tests/ratelimit.test.js
+?? backend/tests/recommendations.unit.test.js
+?? backend/tests/setup/assertDisposable.js
+?? browser-tests/
+?? docs/CHAT_HISTORY.md
+?? docs/DEMO_REHEARSAL.md
+?? docs/EMAIL_INVITATIONS.md
+?? docs/PROJECT_ANALYSIS_60.md
+?? docs/TESTING.md
+?? docs/TEST_REPORT.md
+?? frontend/src/__tests__/accessibility.test.jsx
+?? frontend/src/__tests__/pages.invitations.test.jsx
+?? frontend/src/__tests__/recommendations.test.jsx
+?? frontend/src/components/auth/InvitationPanel.jsx
+?? frontend/src/components/auth/PasswordInput.jsx
+?? frontend/src/components/query/ConversationList.jsx
+?? frontend/src/components/query/QuestionRecommendations.jsx
+?? frontend/src/components/shared/AuthFrame.jsx
+?? frontend/src/components/shared/Icon.jsx
+?? frontend/src/components/shared/useDialogFocus.js
+?? frontend/src/lib/conversationResponse.js
+?? frontend/src/lib/roleLabels.js
+?? frontend/src/pages/AcceptInvitationPage.jsx
+?? frontend/src/services/conversationService.js
+?? frontend/src/services/invitationService.js
+?? frontend/src/services/modelService.js
+?? frontend/src/services/recommendationService.js
+?? package-lock.json
+?? package.json
+?? playwright.config.cjs
+?? scripts/

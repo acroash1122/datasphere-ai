@@ -55,7 +55,9 @@ describe('cross-workspace access → 404', () => {
     const body = rawBody && JSON.parse(JSON.stringify(rawBody).replace('__A__', connA.id));
     const res  = await send(adminB, method, path, body);
     expect(res.status).toBe(404);
-    expect(res.body).toEqual({ error: 'Connection not found' });
+    expect(res.body).toEqual(path === '/api/ask'
+      ? { error: 'Connection not found', message: 'Connection not found' }
+      : { error: 'Connection not found' });
   });
 
   test.each(ROUTES('__A__').filter(([m, p]) => !(m === 'PUT' || m === 'DELETE')))(
@@ -93,7 +95,9 @@ describe('malformed and unknown ids → 404 (not 500)', () => {
   test.each(ROUTES('not-a-uuid'))('%s %s', async (method, path, body) => {
     const res = await send(adminA, method, path, body);
     expect(res.status).toBe(404);
-    expect(res.body).toEqual({ error: 'Connection not found' });
+    expect(res.body).toEqual(path === '/api/ask'
+      ? { error: 'Connection not found', message: 'Connection not found' }
+      : { error: 'Connection not found' });
   });
 
   test.each(ROUTES('00000000-0000-4000-8000-000000000000'))('random uuid: %s %s', async (method, path, body) => {

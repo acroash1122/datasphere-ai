@@ -14,7 +14,7 @@ export const ROW_CAP = 1000;
 
 function Cell({ value, kind }) {
   if (value === null || value === undefined) {
-    return <span className="text-dark-600 italic">null</span>;
+    return <span className="text-muted italic">null</span>;
   }
   if (kind === 'number') return formatNumber(value);
   if (kind === 'date') return formatDate(value);
@@ -76,12 +76,13 @@ export default function ResultsGrid({
 
       {/* Table */}
       {rows.length === 0 ? (
-        <div className="bg-dark-900/60 border border-dark-700/50 rounded-xl px-4 py-6 text-center text-sm text-dark-500">
+        <div className="bg-dark-900/60 border border-dark-700/50 rounded-xl px-4 py-6 text-center text-sm text-muted">
           The query ran successfully but returned no rows.
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-dark-700/50">
+        <div className="table-scroll result-table-scroll rounded-lg border border-dark-700" role="region" aria-label="Query result table" tabIndex={0}>
           <table className="min-w-full text-sm">
+            <caption className="sr-only">Query results. {rows.length} available rows. Use pagination to view more rows.</caption>
             <thead className="bg-dark-900/80">
               <tr>
                 {columns.map((c, i) => (
@@ -112,7 +113,7 @@ export default function ResultsGrid({
 
       {/* Pagination */}
       {rows.length > pageSize && (
-        <div className="flex items-center justify-between text-xs text-dark-400">
+        <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-dark-400">
           <span data-testid="page-range">
             Showing {from.toLocaleString('en-US')}–{to.toLocaleString('en-US')} of {rows.length.toLocaleString('en-US')}
           </span>

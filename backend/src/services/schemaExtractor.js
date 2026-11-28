@@ -49,12 +49,14 @@ const COLUMNS_SQL = `
     SELECT DISTINCT ON (a.attname)
            a.attname  AS column_name,
            fc.relname AS foreign_table_name,
+           fn.nspname AS foreign_table_schema,
            fa.attname AS foreign_column_name
     FROM pg_constraint con
     JOIN rel ON con.conrelid = rel.oid
     CROSS JOIN LATERAL unnest(con.conkey, con.confkey) AS k(attnum, fattnum)
     JOIN pg_attribute a  ON a.attrelid  = con.conrelid  AND a.attnum  = k.attnum
     JOIN pg_class     fc ON fc.oid      = con.confrelid
+    JOIN pg_namespace fn ON fn.oid      = fc.relnamespace
     JOIN pg_attribute fa ON fa.attrelid = con.confrelid AND fa.attnum = k.fattnum
     WHERE con.contype = 'f'
     ORDER BY a.attname, con.conname
@@ -67,6 +69,7 @@ const COLUMNS_SQL = `
     (pk.column_name IS NOT NULL) AS is_primary_key,
     (fk.column_name IS NOT NULL) AS is_foreign_key,
     fk.foreign_table_name,
+    fk.foreign_table_schema,
     fk.foreign_column_name
   FROM information_schema.columns c
   LEFT JOIN pk ON pk.column_name = c.column_name
@@ -102,6 +105,7 @@ async function extractSchema(config) {
           is_primary_key:    c.is_primary_key,
           is_foreign_key:    c.is_foreign_key,
           references_table:  c.foreign_table_name  || null,
+          references_schema: c.foreign_table_schema || null,
           references_column: c.foreign_column_name || null,
         });
       }

@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useId } from 'react';
 import {
   ResponsiveContainer, BarChart, Bar, LineChart, Line, PieChart, Pie, Cell,
-  XAxis, YAxis, CartesianGrid, Tooltip, Legend,
+  XAxis, YAxis, CartesianGrid, Tooltip,
 } from 'recharts';
 import {
   recommendChart, compatibleTypes, chartConfigFor, isConfigValid, MAX_PIE_SLICES,
@@ -18,26 +18,35 @@ import ChartTypePicker from './ChartTypePicker';
 // One component for every chart type: KPI cards, bar, line, pie, table.
 // The recommender picks the type; the user can override it (incompatible
 // types are disabled). A "Data" tab always shows the raw results grid and
-// the auto-generated summary sits below the chart.
+// the auto-generated summary introduces the answer above the chart.
 
 // Categorical palette, dark-surface steps, in fixed order (never cycled).
 // Slot order is the colour-blind-safety mechanism — don't reorder.
 export const SERIES_COLORS = [
-  '#3987e5', '#d95926', '#199e70', '#c98500',
+  '#54bfa4', '#d99560', '#8a9bdf', '#c9b36b',
   '#d55181', '#008300', '#9085e9', '#e66767',
 ];
 const OTHER_COLOR = '#64748b'; // dark-500: the folded "Other" slice
 
 // Recessive axes/grid + text tokens (tailwind dark-* scale).
-const AXIS = { stroke: '#475569', tick: { fill: '#94a3b8', fontSize: 11 } };
-const GRID = '#334155';
+const AXIS = { stroke: '#4e6067', tick: { fill: '#a4b1b5', fontSize: 11 } };
+const GRID = '#334247';
 const TOOLTIP_PROPS = {
-  contentStyle: { background: '#0f172a', border: '1px solid #334155', borderRadius: 12, fontSize: 12 },
-  labelStyle: { color: '#e2e8f0', fontWeight: 600 },
-  itemStyle: { color: '#cbd5e1' },
+  contentStyle: { background: '#182125', border: '1px solid #52666e', borderRadius: 7, fontSize: 12 },
+  labelStyle: { color: '#edf1f1', fontWeight: 600 },
+  itemStyle: { color: '#c1cdcf' },
   cursor: { fill: 'rgba(148, 163, 184, 0.08)' },
 };
-const LEGEND_PROPS = { wrapperStyle: { fontSize: 12, color: '#cbd5e1' } };
+
+// Keep legends outside the plot so wrapping cannot consume its measured height.
+function ChartLegend({ items }) {
+  return <ul className="chart-legend" aria-label="Chart legend">
+    {items.map((item, index) => <li key={index} title={item.name}>
+      <span className="chart-legend-swatch" style={{ backgroundColor: item.color }} aria-hidden="true" />
+      <span className="truncate">{item.name}</span>
+    </li>)}
+  </ul>;
+}
 
 // ── Data shaping ──────────────────────────────────────────
 
@@ -114,40 +123,48 @@ function KpiCards({ chart, columns, rows }) {
 
 function BarBody({ chart, columns, rows }) {
   const { series, data } = useMemo(() => barData(chart, columns, rows), [chart, columns, rows]);
-  const crowded = data.length > 8;
+  const crowded = data.length > 8 || data.some(d => d.label.length > 18);
+  const label = value => String(value).length > 20 ? `${String(value).slice(0, 19)}…` : value;
   return (
-    <ResponsiveContainer width="100%" height={320}>
-      <BarChart data={data} margin={{ top: 8, right: 12, left: 4, bottom: crowded ? 48 : 8 }} barCategoryGap="20%" barGap={2}>
+    <div className="space-y-2">
+      {crowded && <p className="text-xs text-muted">All {data.length} categories are shown. Scroll within the chart; use Data for full labels and exact values.</p>}
+      <div className="chart-scroll" style={{ maxHeight: crowded ? 480 : undefined }} tabIndex={0} role="region" aria-label="Bar chart. Use the Data tab for full labels and values.">
+      <div style={{ minWidth: 300, height: crowded ? Math.max(320, data.length * 34) : 320 }}>
+      <ResponsiveContainer width="100%" height="100%">
+      <BarChart data={data} layout={crowded ? 'vertical' : 'horizontal'} margin={{ top: 8, right: 20, left: 4, bottom: 8 }} barCategoryGap="20%" barGap={2}>
         <CartesianGrid stroke={GRID} strokeDasharray="3 3" vertical={false} />
-        <XAxis dataKey="label" {...AXIS} interval={0}
-          angle={crowded ? -35 : 0} textAnchor={crowded ? 'end' : 'middle'} height={crowded ? 60 : 30} />
-        <YAxis {...AXIS} tickFormatter={compactNumber} width={56} />
+        {crowded ? <><XAxis type="number" {...AXIS} tickFormatter={compactNumber} /><YAxis type="category" dataKey="label" {...AXIS} interval={0} width={136} tickFormatter={label} /></>
+          : <><XAxis dataKey="label" {...AXIS} interval={0} tickFormatter={label} height={36} /><YAxis {...AXIS} tickFormatter={compactNumber} width={56} /></>}
         <Tooltip {...TOOLTIP_PROPS} formatter={v => formatNumber(v)} />
-        {series.length > 1 && <Legend {...LEGEND_PROPS} />}
         {series.map((s, n) => (
-          <Bar key={s.key} dataKey={s.key} name={s.name} fill={SERIES_COLORS[n]} radius={[4, 4, 0, 0]} maxBarSize={56} />
+          <Bar key={s.key} dataKey={s.key} name={s.name} fill={SERIES_COLORS[n]} radius={crowded ? [0, 4, 4, 0] : [4, 4, 0, 0]} maxBarSize={56} isAnimationActive={false} />
         ))}
       </BarChart>
-    </ResponsiveContainer>
+      </ResponsiveContainer>
+      </div></div>
+      {series.length > 1 && <ChartLegend items={series.map((s, n) => ({ name: s.name, color: SERIES_COLORS[n] }))} />}
+    </div>
   );
 }
 
 function LineBody({ chart, columns, rows }) {
   const { series, data } = useMemo(() => lineData(chart, columns, rows), [chart, columns, rows]);
   return (
+    <div>
     <ResponsiveContainer width="100%" height={320}>
       <LineChart data={data} margin={{ top: 8, right: 16, left: 4, bottom: 8 }}>
         <CartesianGrid stroke={GRID} strokeDasharray="3 3" vertical={false} />
         <XAxis dataKey="label" {...AXIS} minTickGap={24} />
         <YAxis {...AXIS} tickFormatter={compactNumber} width={56} />
         <Tooltip {...TOOLTIP_PROPS} cursor={{ stroke: '#64748b', strokeWidth: 1 }} formatter={v => formatNumber(v)} />
-        {series.length > 1 && <Legend {...LEGEND_PROPS} />}
         {series.map((s, n) => (
           <Line key={s.key} type="monotone" dataKey={s.key} name={s.name} stroke={SERIES_COLORS[n]}
-            strokeWidth={2} dot={data.length <= 24 ? { r: 3 } : false} activeDot={{ r: 5 }} connectNulls />
+            strokeWidth={2} dot={data.length <= 24 ? { r: 3 } : false} activeDot={{ r: 5 }} connectNulls isAnimationActive={false} />
         ))}
       </LineChart>
     </ResponsiveContainer>
+    {series.length > 1 && <ChartLegend items={series.map((s, n) => ({ name: s.name, color: SERIES_COLORS[n] }))} />}
+    </div>
   );
 }
 
@@ -155,19 +172,21 @@ function PieBody({ chart, rows }) {
   const data = useMemo(() => pieData(chart, rows), [chart, rows]);
   const total = data.reduce((s, d) => s + d.value, 0);
   return (
-    <ResponsiveContainer width="100%" height={320}>
+    <div>
+    <ResponsiveContainer width="100%" height={300}>
       <PieChart>
         <Pie data={data} dataKey="value" nameKey="name" innerRadius="45%" outerRadius="75%"
           paddingAngle={1} stroke="#1e293b" strokeWidth={2} isAnimationActive={false}
-          label={({ name, percent }) => `${name} ${Math.round(percent * 100)}%`}
+          label={({ percent }) => `${Math.round(percent * 100)}%`}
           labelLine={{ stroke: '#475569' }}>
           {data.map((d, n) => <Cell key={d.name} fill={d.other ? OTHER_COLOR : SERIES_COLORS[n]} />)}
         </Pie>
         <Tooltip {...TOOLTIP_PROPS}
           formatter={v => `${formatNumber(v)} (${total ? Math.round((v / total) * 100) : 0}%)`} />
-        <Legend {...LEGEND_PROPS} />
       </PieChart>
     </ResponsiveContainer>
+    <ChartLegend items={data.map((d, n) => ({ name: d.name, color: d.other ? OTHER_COLOR : SERIES_COLORS[n] }))} />
+    </div>
   );
 }
 
@@ -186,6 +205,7 @@ export default function ChartView({
   readOnly = false,
   defaultTab = 'chart',
 }) {
+  const tabId = useId();
   const recommended = useMemo(() => {
     if (initialChart && isConfigValid(initialChart, columns, rows)) return initialChart;
     return recommendChart(columns, rows, question);
@@ -227,7 +247,7 @@ export default function ChartView({
   const body = (() => {
     switch (chart.type) {
       case 'empty': return (
-        <div className="bg-dark-900/60 border border-dark-700/50 rounded-xl px-4 py-8 text-center text-sm text-dark-500">
+        <div className="bg-dark-900/60 border border-dark-700/50 rounded-xl px-4 py-8 text-center text-sm text-muted">
           The query ran successfully but returned no rows.
         </div>
       );
@@ -239,28 +259,41 @@ export default function ChartView({
     }
   })();
 
-  const tabCls = active =>
-    `px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-      active ? 'bg-primary-600/20 text-primary-300 border border-primary-500/30'
-             : 'text-dark-400 hover:text-dark-200 border border-transparent'}`;
+  const tabCls = () => 'result-tab';
 
   return (
     <div className="space-y-4" data-testid="chart-view" data-chart-type={chart.type}>
+      {/* Auto-generated summary (local templates, no LLM) */}
+      {tab === 'chart' && insights.length > 0 && (
+        <div className="answer-summary" data-testid="insights">
+          <h4 className="text-xs font-medium text-muted mb-2">Auto-generated summary</h4>
+          <ul className="space-y-1">
+            {insights.map((line, i) => <li key={i} className="text-sm text-dark-200">{line}</li>)}
+          </ul>
+        </div>
+      )}
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1" role="tablist">
-          <button type="button" role="tab" aria-selected={tab === 'chart'} className={tabCls(tab === 'chart')}
+      <div className="result-toolbar">
+        <div className="result-tabs" role="tablist" aria-label="Result view"
+          onKeyDown={event => {
+            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+            event.preventDefault();
+            const next = event.key === 'Home' ? 'chart' : event.key === 'End' ? 'data' : tab === 'chart' ? 'data' : 'chart';
+            setTab(next);
+            event.currentTarget.querySelector(`[data-view="${next}"]`)?.focus();
+          }}>
+          <button type="button" role="tab" id={`${tabId}-chart`} data-view="chart" aria-controls={`${tabId}-panel`} tabIndex={tab === 'chart' ? 0 : -1} aria-selected={tab === 'chart'} className={tabCls(tab === 'chart')}
             onClick={() => setTab('chart')}>Chart</button>
-          <button type="button" role="tab" aria-selected={tab === 'data'} className={tabCls(tab === 'data')}
+          <button type="button" role="tab" id={`${tabId}-data`} data-view="data" aria-controls={`${tabId}-panel`} tabIndex={tab === 'data' ? 0 : -1} aria-selected={tab === 'data'} className={tabCls(tab === 'data')}
             onClick={() => setTab('data')}>Data</button>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3 min-w-0">
           {!readOnly && chart.type !== 'empty' && (
             <ChartTypePicker value={chart.type} available={available} onChange={changeType} />
           )}
           {!readOnly && onPin && chart.type !== 'empty' && (
             <button type="button" onClick={handlePin} disabled={pinState === 'saving' || pinState === 'saved'}
-              className="btn-primary !px-3 !py-1.5 !text-xs !rounded-lg disabled:opacity-60 disabled:cursor-not-allowed">
+              className="btn-secondary btn-save disabled:opacity-60 disabled:cursor-not-allowed">
               {pinState === 'saving' ? 'Pinning...' : pinState === 'saved' ? 'Pinned' : pinState === 'error' ? 'Retry pin' : 'Pin to insights'}
             </button>
           )}
@@ -268,17 +301,9 @@ export default function ChartView({
       </div>
 
       {/* Body */}
-      {tab === 'data' ? grid : body}
+      <div id={`${tabId}-panel`} role="tabpanel" aria-labelledby={`${tabId}-${tab}`} tabIndex={0} className="min-w-0">{tab === 'data' ? grid : body}</div>
 
-      {/* Auto-generated summary (local templates, no LLM) */}
-      {tab === 'chart' && insights.length > 0 && (
-        <div className="bg-primary-500/5 border border-primary-500/20 rounded-xl px-4 py-3" data-testid="insights">
-          <h4 className="text-xs font-semibold text-primary-300 uppercase tracking-wider mb-1.5">Auto-generated summary</h4>
-          <ul className="space-y-1">
-            {insights.map((line, i) => <li key={i} className="text-sm text-dark-200">{line}</li>)}
-          </ul>
-        </div>
-      )}
+
     </div>
   );
 }

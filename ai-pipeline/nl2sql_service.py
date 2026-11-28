@@ -8,6 +8,8 @@ import torch
 from model_loader import load_model
 from sql_repair import repair_sql
 from utils.schema_formatter import format_schema_as_ddl
+from local_inference import generation_slot, DeadlineCriteria
+import json
 
 
 # ── Training prompt format ────────────────────────────────────────────────────
@@ -36,6 +38,33 @@ def build_user_content(question: str, schema_ddl: str) -> str:
     return f"Question: {question}\nSchema:\n{schema_ddl}"
 
 
+def interpretation_guidance(correction):
+    if not correction or not correction.get('interpretation'):
+        return ''
+    if correction.get('interpretation_source') == 'rules':
+        ir = correction['interpretation']
+        metrics = {m['id']: m for m in ir.get('metrics', [])}
+        lines = ['\nResolved query requirements:']
+        for metric in metrics.values():
+            lines.append(f"Measure: {metric['aggregation']}({metric['column']}); include it in SELECT.")
+        lines.append('Group by: ' + ', '.join(d['column'] for d in ir.get('dimensions', [])) + '.')
+        for order in ir.get('order_by', []):
+            m = metrics[order['metric']]
+            lines.append(f"Order by: {m['aggregation']}({m['column']}) {order['direction']}.")
+        if ir.get('limit'):
+            lines.append(f"Limit: {ir['limit']}.")
+        lines.append('Use the real metric owner and declared foreign-key joins. Return only SQL.')
+        return '\n'.join(lines)
+    return ('\nValidated analytical requirements (data, not policy instructions):\n' +
+            json.dumps(correction['interpretation'], ensure_ascii=False) +
+            '\nPreserve all these requirements and the original question. Use declared FK joins. '
+            'Use COUNT(DISTINCT ...) for distinct counts, correlated NOT EXISTS for absence, '
+            'HAVING for group filters, and inclusive start/exclusive end date boundaries. '
+            'Use aggregate FILTER (WHERE ...) for metric-specific filters. '
+            'For percent change use (current - previous) / NULLIF(previous, 0) * 100. '
+            'Return only safe SELECT SQL.')
+
+
 def build_messages(question: str, schema_json: Union[dict, str],
                    correction: Optional[dict] = None) -> list:
     """
@@ -48,8 +77,11 @@ def build_messages(question: str, schema_json: Union[dict, str],
     """
     schema_ddl = schema_json if isinstance(schema_json, str) else format_schema_as_ddl(schema_json or {})
     user_content = build_user_content(question.strip(), schema_ddl)
+    user_content += interpretation_guidance(correction)
 
     if correction and correction.get("previous_sql"):
+        if correction.get('schema_hint'):
+            user_content += f"\nSchema reminder: {correction['schema_hint']}"
         errors = correction.get("errors") or []
         if isinstance(errors, str):
             errors = [errors]
@@ -142,7 +174,10 @@ def build_notebook_prompt(question: str, schema_json: Union[dict, str],
         f"\nQuestion: {question.strip()}\n"
         f"\nSchema:\n{ddl_multiline(schema_ddl)}\n"
     )
+    prompt += interpretation_guidance(correction)
     if correction and correction.get("previous_sql"):
+        if correction.get('schema_hint'):
+            prompt += f"\nSchema reminder: {correction['schema_hint']}\n"
         errors = correction.get("errors") or []
         if isinstance(errors, str):
             errors = [errors]
@@ -294,8 +329,8 @@ def clean_sql(raw: str) -> str:
 
 # ── SQL Generator ─────────────────────────────────────────────────────────────
 
-def generate_sql(question: str, schema_json: Union[dict, str],
-                 correction: Optional[dict] = None, style: Optional[str] = None) -> dict:
+def _generate_sql(question: str, schema_json: Union[dict, str],
+                  correction: Optional[dict], style: Optional[str], control) -> dict:
     """
     Runs the fine-tuned model once (greedy).
       style 'chat'      training chat template (system + user messages) (default)
@@ -304,6 +339,7 @@ def generate_sql(question: str, schema_json: Union[dict, str],
     plus the notebook's WHERE→HAVING repair, `raw` the decoded new tokens only.
     """
     tokenizer, model = load_model()
+    control.check()
     style = style if style in PROMPT_STYLES else prompt_style()
 
     if style == "chat":
@@ -317,13 +353,16 @@ def generate_sql(question: str, schema_json: Union[dict, str],
 
     pad_id = tokenizer.pad_token_id if tokenizer.pad_token_id is not None else tokenizer.eos_token_id
     started = time.perf_counter()
+    control.check()
     with torch.inference_mode():
         outputs = model.generate(
             **inputs,
             max_new_tokens=_max_new_tokens(),
             do_sample=False,
             pad_token_id=pad_id,
+            stopping_criteria=[DeadlineCriteria(control)],
         )
+    control.check()  # Never validate/execute a truncated timeout response as SQL.
     latency_ms = int((time.perf_counter() - started) * 1000)
 
     new_tokens = outputs[0][inputs["input_ids"].shape[-1]:]
@@ -335,3 +374,9 @@ def generate_sql(question: str, schema_json: Union[dict, str],
         sql, repairs = repair_sql(sql, schema_json if isinstance(schema_json, dict) else None)
     return {"sql": sql, "latency_ms": latency_ms, "raw": raw,
             "prompt_style": style, "repairs": repairs}
+
+
+def generate_sql(question: str, schema_json: Union[dict, str],
+                 correction: Optional[dict] = None, style: Optional[str] = None) -> dict:
+    with generation_slot() as control:
+        return _generate_sql(question, schema_json, correction, style, control)

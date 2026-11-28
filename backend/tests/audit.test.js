@@ -108,7 +108,7 @@ describe('POST /api/ask writes the full event chain', () => {
     expect(opts).toEqual({ traceId: res.body.trace_id });
   });
 
-  test('the AI client sends it as X-Trace-Id with the service key and a 90 s timeout', async () => {
+  test('the AI client sends it as X-Trace-Id with the service key and a 180 s timeout', async () => {
     const axios = require('axios');
     const real  = jest.requireActual('../src/services/aiPipeline.service');
     const spy   = jest.spyOn(axios, 'post').mockResolvedValue({ data: { status: 'CLARIFY' } });
@@ -118,7 +118,7 @@ describe('POST /api/ask writes the full event chain', () => {
       expect(url).toBe(`${process.env.AI_SERVICE_URL}/pipeline/run`);
       expect(body).toEqual({ user_prompt: 'q', schema_json: { tables: [] }, connection_id: conn.id });
       expect(config.headers).toEqual({ 'x-service-key': 'test-service-key', 'X-Trace-Id': res.body.trace_id });
-      expect(config.timeout).toBe(90000);
+      expect(config.timeout).toBe(180000);
     } finally {
       spy.mockRestore();
     }
@@ -187,6 +187,38 @@ describe('POST /api/ask writes the full event chain', () => {
 
 // ── Blocked / clarify / failed / AI down ─────────────────────────────────────
 describe('non-executed outcomes', () => {
+  test('an explicit write request blocked before generation retains a SECURITY trace', async () => {
+    const reason = 'DataSphere supports read-only analysis.';
+    aiPipeline.callAIPipeline.mockResolvedValue({
+      status: 'BLOCKED', intent: { intent: 'WRITE', confidence: 1 },
+      sql_query: null, attempts: [], validation: { status: 'BLOCKED', errors: [reason], trace: [] },
+      stages: [
+        { stage: 'INTENT', payload: { intent: 'WRITE', confidence: 1 } },
+        { stage: 'BLOCKED', payload: { sql: null, errors: [reason], source: 'request' } },
+      ],
+    });
+    const r = await ask(editor, 'delete all cancelled orders');
+    expect(r.body).toMatchObject({ status: 'BLOCKED', sql: null, attempts: [] });
+    expect(r.body.result).toBeUndefined();
+    const events = await eventsOf(r.body.trace_id);
+    expect(events.map(e => e.event_type)).toEqual(['QUESTION', 'INTENT', 'BLOCKED']);
+    expect(events.at(-1)).toMatchObject({ severity: 'SECURITY' });
+  });
+
+  test('a failed QUESTION audit write prevents inference and execution', async () => {
+    const spy = jest.spyOn(audit, 'record').mockResolvedValueOnce(null);
+    try {
+      const r = await ask(editor, 'how many orders');
+      expect(r.status).toBe(503);
+      expect(r.body.status).toBe('ERROR');
+      expect(r.body.message).toMatch(/audit trail/);
+      expect(r.body.result).toBeUndefined();
+      expect(aiPipeline.callAIPipeline).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   test('a blocked question writes a SECURITY BLOCKED event and executes nothing', async () => {
     aiPipeline.callAIPipeline.mockResolvedValue(blockedResponse("DELETE FROM orders WHERE status = 'cancelled'"));
     const r = await ask(editor, 'delete all cancelled orders');
@@ -235,6 +267,7 @@ describe('non-executed outcomes', () => {
     const r = await ask(editor, 'revenue');
     expect(r.status).toBe(502);
     expect(r.body).toMatchObject({ error: expect.stringMatching(/AI pipeline unavailable/), status: 'ERROR' });
+    expect(r.body.message).toBe(r.body.error);              // the chat renders `message`
     const evs = await eventsOf(r.body.trace_id);
     expect(evs.map(e => [e.event_type, e.severity])).toEqual([['QUESTION', 'INFO'], ['PIPELINE_FAILED', 'ERROR']]);
   });
@@ -343,6 +376,21 @@ describe('audit.service', () => {
       nested: { note: 'Bearer [REDACTED]', dsn: 'postgresql://[REDACTED]@db.example.com:5432/x' },
       sql: 'SELECT 1', ok: true,
     });
+  });
+
+  test('sql / previous_sql are stored verbatim: no masking, no truncation (they are what executes)', () => {
+    const long = `SELECT 1 /* ${'y'.repeat(25000)} */`;
+    const clean = audit.sanitizePayload({
+      sql: "SELECT 'pwd=1', 'postgres://u:p@h/db'", previous_sql: long,
+      note: 'pwd=1', other: 'z'.repeat(25000), nested: { sql: 'password=abc' },
+    });
+    expect(clean.sql).toBe("SELECT 'pwd=1', 'postgres://u:p@h/db'");
+    expect(clean.previous_sql).toBe(long);
+    expect(clean.note).toBe('pwd=[REDACTED]');                       // everything else still redacted
+    expect(clean.other).toMatch(/…\[truncated\]$/);
+    expect(clean.nested.sql).toBe('password=abc');
+    // secret KEYS are still dropped, whatever the sql exemption
+    expect(audit.sanitizePayload({ sql: 'x', password: 'p' })).toEqual({ sql: 'x' });
   });
 
   test('default severities follow the contract', () => {

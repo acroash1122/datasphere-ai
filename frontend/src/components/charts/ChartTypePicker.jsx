@@ -23,14 +23,14 @@ const REASONS = {
 
 export default function ChartTypePicker({ value, onChange, available = ['table'], disabled = false }) {
   return (
-    <label className="flex items-center gap-2 text-xs text-dark-400">
+    <label className="flex flex-wrap sm:flex-nowrap items-center gap-2 text-xs text-dark-400 min-w-0 max-w-full">
       <span>Chart type</span>
       <select
         aria-label="Chart type"
         value={CHART_TYPES.includes(value) ? value : 'table'}
         disabled={disabled}
         onChange={e => onChange?.(e.target.value)}
-        className="bg-dark-900 border border-dark-600 rounded-lg px-2.5 py-1.5 text-xs text-dark-200
+        className="bg-dark-900 border border-dark-600 rounded-lg px-2.5 py-1.5 text-xs text-dark-200 min-w-0 max-w-full
                    focus:border-primary-500 transition-all disabled:opacity-50">
         {CHART_TYPES.map(type => {
           const ok = available.includes(type);

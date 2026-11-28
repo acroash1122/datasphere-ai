@@ -182,6 +182,12 @@ describe('QueryResultCard', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /Schema refreshed/ })).toBeInTheDocument());
   });
 
+  it('falls back to `error` when a failure body has no `message`', () => {
+    render(<QueryResultCard response={{ status: 'ERROR', error: 'AI pipeline unavailable. Try again shortly.' }} />);
+    expect(screen.getByTestId('error')).toHaveTextContent('AI pipeline unavailable. Try again shortly.');
+    expect(screen.getByTestId('error')).not.toHaveTextContent('An error occurred.');
+  });
+
   it('shows no refresh button without suggest_refresh', () => {
     render(<QueryResultCard response={{ status: 'ERROR', message: 'AI service unavailable' }} onRefreshSchema={() => {}} />);
     expect(screen.getByTestId('error')).toHaveTextContent('AI service unavailable');

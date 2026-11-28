@@ -1,0 +1,12 @@
+const router = require('express').Router();
+const auth = require('../middleware/auth.middleware');
+const { requirePermission } = require('../middleware/rbac.middleware');
+const ctrl = require('../controllers/conversation.controller');
+router.use(auth, requirePermission('query:ask'));
+router.get('/', ctrl.list);
+router.post('/', ctrl.create);
+router.get('/:id', ctrl.get);
+router.patch('/:id', ctrl.rename);
+router.delete('/:id', ctrl.remove);
+router.patch('/:id/turns/:turnId', ctrl.chart);
+module.exports = router;

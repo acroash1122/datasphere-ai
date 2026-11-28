@@ -4,12 +4,12 @@ import InsightsPage from '../pages/InsightsPage';
 import InsightDetailPage from '../pages/InsightDetailPage';
 import { renderPage, signIn, res, apiError } from './pages.helpers';
 
-vi.mock('../services/connectionService', () => ({ getConnections: vi.fn() }));
-vi.mock('../services/askService', () => ({ ask: vi.fn(), rerunQuery: vi.fn(), ASK_TIMEOUT_MS: 95_000 }));
+vi.mock('../services/connectionService', () => ({ getConnections: vi.fn(), refreshSchema: vi.fn() }));
+vi.mock('../services/askService', () => ({ ask: vi.fn(), rerunQuery: vi.fn(), ASK_TIMEOUT_MS: 220_000 }));
 vi.mock('../services/insightService', () => ({
   getInsights: vi.fn(), getInsight: vi.fn(), createInsight: vi.fn(), deleteInsight: vi.fn(),
 }));
-import { getConnections } from '../services/connectionService';
+import { getConnections, refreshSchema } from '../services/connectionService';
 import { rerunQuery } from '../services/askService';
 import { getInsights, getInsight, deleteInsight } from '../services/insightService';
 
@@ -72,13 +72,13 @@ describe('InsightsPage', () => {
     getInsights.mockResolvedValue(res({ insights: [] }));
     renderPage(<InsightsPage />, { route: '/insights', path: '/insights' });
     expect(await screen.findByText('No saved insights yet')).toBeInTheDocument();
-    expect(screen.getByText(/When an Editor or Administrator pins a chart/)).toBeInTheDocument();
+    expect(screen.getByText(/When an Analyst or Administrator pins a chart/)).toBeInTheDocument();
   });
 });
 
 describe('InsightDetailPage', () => {
   const rerun = {
-    trace_id: '44444444-4444-4444-4444-444444444444', source_trace_id: TRACE,
+    trace_id: '44444444-4444-4444-4444-444444444444', source_trace_id: TRACE, status: 'EXECUTED',
     sql: 'SELECT c.region, SUM(o.total) AS revenue FROM orders o JOIN customers c ON c.id = o.customer_id GROUP BY 1 LIMIT 1000',
     result: {
       columns: [{ name: 'region', kind: 'text' }, { name: 'revenue', kind: 'number' }],
@@ -125,6 +125,56 @@ describe('InsightDetailPage', () => {
     rerunQuery.mockRejectedValue(apiError(409, 'Schema may have changed — refresh the schema'));
     renderPage(<InsightDetailPage />, { route: '/insights/:id', path: '/insights/i-1' });
     expect(await screen.findByText('Schema may have changed — refresh the schema')).toBeInTheDocument();
+  });
+
+  // A rerun can be a 200 WITHOUT rows: the card used to stay blank
+  const schemaChanged = {
+    trace_id: '55555555-5555-5555-5555-555555555555', source_trace_id: TRACE, status: 'EXEC_FAILED',
+    message: 'Schema may have changed — refresh the schema', suggest_refresh: true, sql: rerun.sql,
+  };
+
+  it('a 200 EXEC_FAILED rerun shows its message; an Editor can refresh the schema, which re-runs', async () => {
+    signIn('editor');
+    getInsight.mockResolvedValue(res({ insight: byEditor }));
+    rerunQuery.mockResolvedValueOnce(res(schemaChanged)).mockResolvedValueOnce(res(rerun));
+    refreshSchema.mockResolvedValue(res({ changed: true, message: 'Schema updated.' }));
+    renderPage(<InsightDetailPage />, { route: '/insights/:id', path: '/insights/i-1' });
+
+    const failed = await screen.findByTestId('run-failed');
+    expect(failed).toHaveAttribute('data-status', 'EXEC_FAILED');
+    expect(failed).toHaveTextContent('The query could not be executed');
+    expect(failed).toHaveTextContent('Schema may have changed — refresh the schema');
+    expect(screen.queryByTestId('chart-view')).not.toBeInTheDocument();
+
+    fireEvent.click(within(failed).getByRole('button', { name: 'Refresh schema' }));
+    await waitFor(() => expect(refreshSchema).toHaveBeenCalledWith('c-1'));
+    expect(await screen.findByTestId('chart-view')).toBeInTheDocument();
+    expect(rerunQuery).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('run-failed')).not.toBeInTheDocument();
+  });
+
+  it('a Viewer sees the message and a hint, but no refresh button (no schema:refresh)', async () => {
+    signIn('viewer');
+    getInsight.mockResolvedValue(res({ insight: byEditor }));
+    rerunQuery.mockResolvedValue(res(schemaChanged));
+    renderPage(<InsightDetailPage />, { route: '/insights/:id', path: '/insights/i-1' });
+    const failed = await screen.findByTestId('run-failed');
+    expect(failed).toHaveTextContent('Schema may have changed — refresh the schema');
+    expect(failed).toHaveTextContent('Ask an Analyst or Administrator to refresh the schema');
+    expect(within(failed).queryByRole('button', { name: 'Refresh schema' })).not.toBeInTheDocument();
+  });
+
+  it('a 200 ERROR rerun (e.g. connection changed) shows its message without a refresh hint', async () => {
+    signIn('editor');
+    getInsight.mockResolvedValue(res({ insight: byEditor }));
+    rerunQuery.mockResolvedValue(res({ trace_id: 'x', source_trace_id: TRACE, status: 'ERROR',
+      message: 'The approved SQL is longer than 20,000 characters, so it was not executed.' }));
+    renderPage(<InsightDetailPage />, { route: '/insights/:id', path: '/insights/i-1' });
+    const failed = await screen.findByTestId('run-failed');
+    expect(failed).toHaveTextContent('Could not re-run this insight');
+    expect(failed).toHaveTextContent('longer than 20,000 characters');
+    expect(within(failed).queryByRole('button', { name: 'Refresh schema' })).not.toBeInTheDocument();
+    expect(failed).not.toHaveTextContent('refresh the schema');
   });
 
   it('404s cleanly for an insight from another workspace', async () => {

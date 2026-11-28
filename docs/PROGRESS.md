@@ -23,7 +23,7 @@ Status values: `Done` · `Done (code) — needs DB` (implemented + unit-tested, 
 | 1.5 | Schema refresh (hash), edit (re-test), soft delete | Unchanged refresh → "No changes" | Done | SHA-256 refresh ("No changes"), edit re-tests first, soft delete. Also fixed: read-only roles saw no PK/FK. |
 | 2.1 | Chat template at inference, training system prompt | Demo questions return parseable SQL | Done | Chat template default; NL2SQL.ipynb Rules prompt kept as PROMPT_STYLE=notebook; notebook refine_sql runs for both (sql_repair.py). |
 | 2.2 | test.jsonl (Spider dev) + pg_test.jsonl (50) | Both frozen, never trained on | Done | test.jsonl (1,034 Spider dev) + pg_test.jsonl (50, all golds run) frozen with sha256 manifest. ⚠ valid.jsonl == Spider dev (old eval loss was on the test set). |
-| 2.3 | Baseline eval checkpoint-200 vs 875 | Metrics table with real numbers | In progress | checkpoint-875, full pipeline, pg_test 50, CPU: chat 68% EX / 94% approved / 0 external calls (after linker fixes; was 62%); notebook prompt 52%. Spider run + checkpoint-200 pending. |
+| 2.3 | Baseline eval checkpoint-200 vs 875 | Metrics table with real numbers | In progress | checkpoint-875 direct model eval on pg_test (50, CPU, chat): 100% valid SQL, 100% SELECT-only, 46% EX, 10% normalised exact match, 35.756 s/question. Full-pipeline run remains 68% EX / 94% approved / 0 external calls. checkpoint-200 artifact and Spider model run are still pending. |
 | 2.4 | Local schema linker + FK join planner replace GPT-4o | Pipeline runs with network off, LLM_FALLBACK=off | Done (code) — E2E pending | schema_linker.py + FK BFS join planner; zero external calls by default. |
 | 2.5 | Optional: GGUF Q4 + llama.cpp | CPU < 10 s/question | Not started | Optional |
 | 2.6 | Retrain with early stopping + PG targets | Best ckpt auto-picked; EX recorded | Not started | Needs GPU (Colab) + your approval (ground rule 6) |
@@ -40,7 +40,7 @@ Status values: `Done` · `Done (code) — needs DB` (implemented + unit-tested, 
 | 6.4 | saved_insights + Viewer page | Viewer opens a chart an Editor pinned | Done (code) — live check pending | saved_insights API + Insights pages; insights.test.js. |
 | 6.5 | Admin audit-log viewer + CSV | Blocked demo trace visible end to end | Done (code) — live check pending | Audit API + viewer + CSV export. |
 | 7.1 | AES-256-GCM + re-encryption script | Tampered ciphertext rejected | Done | AES-256-GCM (v2 format), legacy CBC decrypt, tamper rejected, re-encryption script. |
-| 7.2 | GitHub Actions CI (Jest, pytest, Vitest) | Green on push | Not started | |
+| 7.2 | GitHub Actions CI (Jest, pytest, Vitest) | Green on push | Configured; hosted pass unverified | Deterministic jobs plus isolated controlled-AI browser job; local evidence in docs/TEST_REPORT.md. |
 | 7.3 | SDD alignment checklist | Every item ticked | Not started | |
 | 7.4 | Demo rehearsal ×2, network off | Script < 6 min | Not started | Must be done by you |
 
@@ -54,3 +54,4 @@ Status values: `Done` · `Done (code) — needs DB` (implemented + unit-tested, 
 - **2026-10-13 (build)** — Build workflow (10 agents) done: 746 tests green (pytest 269+33, Jest 319, Vitest 125). Committed `04d081d`..`15d74cd` on `feat/60-percent`. Review→verify→fix + CI + Colab kit + live E2E workflow started.
 - **2026-10-14** — Integrated NL2SQL.ipynb (Rules prompt + refine_sql, `4e89b80`). Real-model A/B on pg_test (full pipeline, CPU): chat 62% EX vs notebook 52% → chat is default, notebook selectable (`363c0c0`). Fixed 6 schema-linker false clarifications (mock ceiling 88% → 100%). Review/CI/Colab workflow did not run (usage limit) — still to do. Backend `npm run dev` fails on the user's 5432 password (pre-existing); options given.
 - **2026-10-14** — Legacy users-table migration 0007 applied to the real DB (`f8fc75c`); ahsan@gmail.com promoted to Admin. Re-measured: 68% EX end-to-end (`pipeline_checkpoint-875_chat_pg_v2.json`).
+- **2026-10-15** — Completed direct checkpoint-875 model evaluation on all 50 `pg_test` questions: 100% valid SQL, 100% SELECT-only, 46% EX, 10% exact match, 35.756 s/question on CPU. Saved `ai-training/reports/eval_checkpoint-875_pg.json`. Checkpoint-200 is not present, so 2.3 remains in progress.

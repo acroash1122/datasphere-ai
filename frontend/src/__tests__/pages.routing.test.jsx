@@ -1,12 +1,15 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, fireEvent, waitFor, within, render, configure } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { AuthProvider } from '../context/AuthContext';
 import RegisterPage from '../pages/RegisterPage';
 import LoginPage from '../pages/LoginPage';
 import { renderApp, signIn, res, apiError, LocationProbe, USERS, fakeToken, ROUTER_FUTURE } from './pages.helpers';
 
 vi.mock('../services/authService', () => ({ registerUser: vi.fn(), loginUser: vi.fn() }));
+vi.mock('../services/modelService', () => ({ getModelStatus: vi.fn().mockResolvedValue({ data: { state: 'ready', model_loaded: true } }) }));
+vi.mock('../services/invitationService', () => ({ getInvitations: vi.fn().mockResolvedValue({ data: { invitations: [], total: 0 } }) }));
+vi.mock('../services/conversationService', () => ({ getConversations: vi.fn().mockResolvedValue({ data: { conversations: [], total: 0 } }) }));
 vi.mock('../services/connectionService', () => ({
   getConnections: vi.fn(), createConnection: vi.fn(), updateConnection: vi.fn(),
   deleteConnection: vi.fn(), getSchema: vi.fn(), refreshSchema: vi.fn(),
@@ -41,7 +44,26 @@ configure({ asyncUtilTimeout: 8_000 });
 const navLabels = () => within(screen.getByRole('navigation', { name: 'Main' }))
   .getAllByRole('link').map(a => a.textContent.trim());
 
+function HistoryBack() {
+  const navigate = useNavigate();
+  return <button onClick={() => navigate(-1)}>Browser back</button>;
+}
+
 describe('routing + permission guards', () => {
+  it('logout clears the session and browser back cannot reopen a protected page', async () => {
+    signIn('editor');
+    renderApp('/chat', <HistoryBack />);
+    expect(await screen.findByRole('heading', { name: 'AI Query Chat' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Sign Out/ }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/login'));
+    expect(localStorage.getItem('ds_token')).toBeNull();
+    expect(localStorage.getItem('ds_user')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Browser back' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/login'));
+    expect(screen.queryByRole('heading', { name: 'AI Query Chat' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument();
+  });
+
   it('sends an anonymous visitor to /login', async () => {
     renderApp('/chat');
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/login'));
@@ -58,7 +80,7 @@ describe('routing + permission guards', () => {
     signIn('viewer');
     renderApp('/chat');
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/insights$/));
-    expect(navLabels()).toEqual(['🔗Connections', '📌Saved Insights']);
+    expect(navLabels()).toEqual(['Connections', 'Saved Insights']);
     expect(screen.getByTestId('workspace-name')).toHaveTextContent('Acme Workspace');
     expect(screen.getByTestId('role-badge')).toHaveTextContent('Viewer');
   });
@@ -76,14 +98,14 @@ describe('routing + permission guards', () => {
     signIn('editor');
     renderApp('/users');
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/chat$/));
-    expect(navLabels()).toEqual(['🔗Connections', '💬AI Chat', '📌Saved Insights']);
+    expect(navLabels()).toEqual(['Connections', 'AI Chat', 'Saved Insights']);
   });
 
   it('Admin sees every section and can open the audit log', async () => {
     signIn('admin');
     renderApp('/audit');
     expect(await screen.findByRole('heading', { name: 'Audit Log' })).toBeInTheDocument();
-    expect(navLabels()).toEqual(['🔗Connections', '💬AI Chat', '📌Saved Insights', '👥Users', '🔒Audit Log']);
+    expect(navLabels()).toEqual(['Connections', 'AI Chat', 'Saved Insights', 'Users', 'Audit Log']);
     expect(screen.getByTestId('role-badge')).toHaveTextContent('Administrator');
   });
 
@@ -113,6 +135,19 @@ describe('LoginPage', () => {
     </MemoryRouter>,
   );
 
+  it('shows and hides a password without changing it or submitting the form', () => {
+    renderLogin();
+    const password = screen.getByLabelText('Password');
+    fireEvent.change(password, { target: { value: 'private-password' } });
+    expect(password).toHaveAttribute('type', 'password');
+    fireEvent.click(screen.getByRole('button', { name: 'Show password' }));
+    expect(password).toHaveAttribute('type', 'text');
+    expect(password).toHaveValue('private-password');
+    fireEvent.click(screen.getByRole('button', { name: 'Hide password' }));
+    expect(password).toHaveAttribute('type', 'password');
+    expect(loginUser).not.toHaveBeenCalled();
+  });
+
   it('sends an Editor to /chat after login and stores workspace_name', async () => {
     loginUser.mockResolvedValue(res({ token: fakeToken(), user: USERS.editor }));
     const { container } = renderLogin();
@@ -134,6 +169,18 @@ describe('LoginPage', () => {
 });
 
 describe('RegisterPage', () => {
+  it('allows password visibility to be toggled during registration', () => {
+    render(<MemoryRouter future={ROUTER_FUTURE}><AuthProvider><RegisterPage /></AuthProvider></MemoryRouter>);
+    const password = screen.getByLabelText('Password');
+    fireEvent.change(password, { target: { value: 'private-password' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Show password' }));
+    expect(password).toHaveAttribute('type', 'text');
+    expect(password).toHaveValue('private-password');
+    fireEvent.click(screen.getByRole('button', { name: 'Hide password' }));
+    expect(password).toHaveAttribute('type', 'password');
+    expect(registerUser).not.toHaveBeenCalled();
+  });
+
   it('explains the new workspace + Admin role and never calls /auth/user-count', async () => {
     const get = vi.spyOn(api, 'get');
     registerUser.mockResolvedValue(res({ token: fakeToken(), user: { ...USERS.admin, workspace_name: "Sara's Workspace" } }));

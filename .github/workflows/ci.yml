@@ -2,7 +2,6 @@ name: CI
 
 on:
   push:
-    branches: [main, 'feat/**']
   pull_request:
   workflow_dispatch:
 
@@ -35,6 +34,7 @@ jobs:
           --health-timeout 5s
           --health-retries 20
     env:
+      DATASPHERE_TEST_RUN_ID: ci-${{ github.run_id }}-${{ github.run_attempt }}
       TEST_DB_HOST: localhost
       TEST_DB_PORT: '5433'
       TEST_DB_NAME: datasphere_test
@@ -62,7 +62,25 @@ jobs:
       - run: npm ci
       - name: Seed demo database
         run: node scripts/demo-db/seed.js
-      - run: npm test
+      - name: Mark the disposable service database before destructive setup
+        run: |
+          node <<'NODE'
+          const { Client } = require('pg');
+          (async () => {
+            const c = new Client({ host: process.env.TEST_DB_HOST, port: Number(process.env.TEST_DB_PORT),
+              user: process.env.TEST_DB_USER, password: process.env.TEST_DB_PASS, database: process.env.TEST_DB_NAME });
+            await c.connect();
+            try { await c.query(`COMMENT ON DATABASE ${c.escapeIdentifier(process.env.TEST_DB_NAME)} IS ${c.escapeLiteral('datasphere-test:' + process.env.DATASPHERE_TEST_RUN_ID)}`); }
+            finally { await c.end(); }
+          })().catch(error => { console.error(error.message); process.exitCode = 1; });
+          NODE
+      - run: mkdir -p ../artifacts
+      - run: npm test -- --json --outputFile=../artifacts/backend.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-results
+          path: artifacts/backend.json
 
   # ── AI pipeline + training/evaluation (pytest, CPU torch, no model weights) ──
   ai:
@@ -141,3 +159,38 @@ jobs:
       - run: npm ci
       - run: npx vitest run
       - run: npm run build
+
+  browser:
+    name: Browser integration with controlled AI
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: npm ci
+      - run: npm ci --prefix backend
+      - run: npm ci --prefix frontend
+      - run: npx playwright install --with-deps chromium
+      - name: Create private cluster and synthetic databases
+        shell: bash
+        run: |
+          export DATASPHERE_PG_BIN="$(dirname "$(ls /usr/lib/postgresql/*/bin/initdb | sort -V | tail -n 1)")"
+          export DATASPHERE_TEST_PYTHON="$(command -v python)"
+          node scripts/test-run.cjs setup | tee setup.log
+          echo "TEST_RUN_DIR=$(sed -n 's/^RUN_DIRECTORY=//p' setup.log)" >> "$GITHUB_ENV"
+      - run: node scripts/test-run.cjs browser "$TEST_RUN_DIR"
+      - name: Stop only this run's cluster
+        if: always() && env.TEST_RUN_DIR != ''
+        run: node scripts/test-run.cjs cleanup "$TEST_RUN_DIR"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-integration-controlled-ai
+          path: |
+            artifacts/automated/**
+            !artifacts/automated/**/postgres/**

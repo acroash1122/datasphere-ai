@@ -1,0 +1,15 @@
+{
+  "command": "C:\\VSCode\\node\\node.exe",
+  "args": [
+    "node_modules/jest/bin/jest.js",
+    "--runInBand",
+    "--silent",
+    "--json",
+    "--outputFile=C:\\University\\FYP\\Project(DataSphere)\\datasphere-ai\\reports\\hybrid-intent-20261022\\backend-final.json"
+  ],
+  "cwd": "C:\\University\\FYP\\Project(DataSphere)\\datasphere-ai\\backend",
+  "started_at": "2026-10-21T20:23:25.269Z",
+  "completed_at": "2026-10-21T20:25:09.464Z",
+  "exit_code": 1,
+  "isolated_cluster": "C:\\University\\FYP\\Project(DataSphere)\\datasphere-ai\\artifacts\\automated\\20261021T201935372Z-6ca9ef"
+}

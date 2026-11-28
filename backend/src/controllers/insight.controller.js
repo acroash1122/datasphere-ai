@@ -4,6 +4,7 @@ const { SavedInsight, User, DatabaseConnection } = require('../models');
 const audit                = require('../services/audit.service');
 const { findApproved, findQuestion } = require('./ask.controller');
 const { isUuid }           = require('../utils/uuid');
+const { canAccessTrace }   = require('../services/conversation.service');
 
 // Saved Insights (plan 6.4, API_CONTRACT.md §3). An insight is the trace of
 // an APPROVED query + chart settings — never result rows. Opening one re-runs
@@ -110,6 +111,10 @@ exports.createInsight = async (req, res) => {
     const { title, trace_id } = req.body;
     const workspaceId = req.user.workspaceId;
 
+    if (!(await canAccessTrace(trace_id, req.user))) {
+      return res.status(404).json({ error: 'No approved query found for this trace.' });
+    }
+
     const validated = await findApproved(trace_id, workspaceId);
     if (!validated) {
       return res.status(404).json({ error: 'No approved query found for this trace.' });
@@ -151,7 +156,7 @@ exports.deleteInsight = async (req, res) => {
     if (!insight) return res.status(404).json(NOT_FOUND);
 
     if (req.user.role !== 'ROLE_ADMIN' && insight.created_by !== req.user.id) {
-      return res.status(403).json({ error: 'Access denied. Editors can only delete insights they pinned.' });
+      return res.status(403).json({ error: 'Access denied. Analysts can only delete insights they pinned.' });
     }
 
     await insight.destroy();

@@ -16,6 +16,7 @@ module.exports = async function globalSetup() {
   const { sequelize, seedRoles } = require('../../src/config/database');
   const { runMigrations }        = require('../../src/migrator');
   try {
+    await require('./assertDisposable')(sequelize);
     await sequelize.query('DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;');
     await runMigrations(sequelize, { logger: null });
     await seedRoles();

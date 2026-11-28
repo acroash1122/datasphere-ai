@@ -26,9 +26,9 @@ function Section({ title, children, open = false, count }) {
     <details open={open} className="group">
       <summary className="cursor-pointer select-none text-xs font-semibold text-dark-400 uppercase tracking-wider
                           hover:text-dark-200 list-none flex items-center gap-2">
-        <span className="transition-transform group-open:rotate-90 text-dark-500">▸</span>
+        <span className="transition-transform group-open:rotate-90 text-muted">▸</span>
         {title}
-        {count !== undefined && <span className="text-dark-500 font-normal normal-case">({count})</span>}
+        {count !== undefined && <span className="text-muted font-normal normal-case">({count})</span>}
       </summary>
       <div className="mt-2 pl-4">{children}</div>
     </details>
@@ -106,7 +106,7 @@ export default function ValidationPanel({
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   <span className="text-dark-200 font-semibold">Attempt {a.attempt ?? i + 1}</span>
                   <StatusBadge status={a.status} />
-                  {typeof a.latency_ms === 'number' && <span className="text-dark-500">{a.latency_ms.toLocaleString('en-US')} ms</span>}
+                  {typeof a.latency_ms === 'number' && <span className="text-muted">{a.latency_ms.toLocaleString('en-US')} ms</span>}
                 </div>
                 {a.errors?.length > 0 && (
                   <ul className="mt-1 space-y-0.5">
@@ -115,7 +115,7 @@ export default function ValidationPanel({
                 )}
                 {a.sql && (
                   <details className="mt-1">
-                    <summary className="cursor-pointer text-xs text-dark-500 hover:text-dark-300">SQL</summary>
+                    <summary className="cursor-pointer text-xs text-muted hover:text-dark-300">SQL</summary>
                     <pre className="mt-1 bg-dark-950 border border-dark-700/50 rounded-lg p-2 text-xs text-blue-300 font-mono whitespace-pre-wrap">{a.sql}</pre>
                   </details>
                 )}

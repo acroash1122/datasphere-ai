@@ -8,6 +8,10 @@ const router                = express.Router();
 
 router.use(auth);
 
+// Suggestions are part of asking questions; the same roles and workspace boundary apply.
+router.get('/:connectionId/recommendations', requirePermission('query:ask'), loadConnection,
+  require('../controllers/recommendation.controller').getRecommendations);
+
 // Shared body rules for create (POST) and edit (PUT)
 const connectionBody = (passwordRequired) => [
   body('connection_name').trim().notEmpty().withMessage('Connection name is required'),

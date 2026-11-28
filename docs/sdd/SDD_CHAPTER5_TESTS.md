@@ -7,7 +7,7 @@ passed. Test names are quoted exactly, so an examiner can search for them. Where
 original chapter described a test that does not exist, the "Mapping" table in 5.1 says
 so and the item is listed under 5.5 Planned Tests.
 
-Run used for the counts: 15 October 2026, on the development laptop (Windows 11,
+Run used for the counts: 16 October 2026, on the development laptop (Windows 11,
 Node 24, Python 3.13, PostgreSQL test cluster on `localhost:5433`). See "How the counts
 were produced" at the end of this file.
 
@@ -28,28 +28,29 @@ Four test suites are used:
 
 | Suite | Tool | Test files | Tests | Passed | What runs for real | What is replaced by a test double |
 |---|---|---:|---:|---:|---|---|
-| Backend (`backend/tests`) | Jest 30 + Supertest | 11 | 329 | 329 | Express app, PostgreSQL system database (fresh schema built by the real migrations), a seeded demo database with the read-only role `datasphere_ro` | The AI service (HTTP calls are mocked) |
-| AI service (`ai-pipeline/tests`) | pytest 9 | 6 | 308 | 308 | Schema linker, join planner, validator (sqlglot), LangGraph pipeline, FastAPI endpoints | The Qwen model (a stub returns fixed SQL); the OpenAI fallback HTTP call |
-| Evaluation scripts (`ai-training/tests`) | pytest 9 | 2 | 35 | 35 | Result comparison, frozen test-set hashes, PostgreSQL read-only scoring | The model |
-| Frontend (`frontend/src/__tests__`) | Vitest 2 + Testing Library (jsdom) | 10 | 125 | 125 | React pages and components, chart recommender, insight generator, CSV export | The backend API (Axios is mocked) |
-| **Total** | | **29** | **797** | **797** | | |
+| Backend (`backend/tests`) | Jest 30 + Supertest | 12 | 368 | 368 | Express app, PostgreSQL migrations, demo DB, read-only execution and audit | The AI HTTP service |
+| AI service (`ai-pipeline/tests`) | pytest 9 | 8 | 353 | 353 | Linker, planner, validator, graph, endpoints, request safety and time-bucket repair | Qwen and external fallback |
+| Evaluation/training scripts (`ai-training/tests`) | pytest 9 | 3 | 68 | 68 | Scoring, frozen hashes, read-only PostgreSQL, retraining kit, notebook/plot | The model |
+| Frontend (`frontend/src/__tests__`) | Vitest 2 + Testing Library | 10 | 133 | 133 | Pages/components, charts, CSV, routing, logout/back navigation, password visibility | The backend API |
+| **Total** | | **33** | **922** | **922** | | |
 
 The accuracy of the real fine-tuned model inside the complete pipeline, on a real
-PostgreSQL database, is measured by the evaluation in Section 4.2 (68% execution
+PostgreSQL database, is measured by the evaluation in Section 4.2 (74% execution
 accuracy on 50 questions, 30 of 30 destructive queries blocked).
 
 **How to run all suites** (from the `datasphere-ai` folder; requires the PostgreSQL test
 cluster on port 5433 with the `datasphere_test` and seeded `datasphere_demo` databases,
 and the AI virtual environment in `ai-pipeline/venv`):
 
-```bash
-(cd backend && npm test) && \
-(cd ai-pipeline && venv/Scripts/python.exe -m pytest tests -q) && \
-(cd ai-training && ../ai-pipeline/venv/Scripts/python.exe -m pytest tests -q) && \
-(cd frontend && npx vitest run)
+```powershell
+npm.cmd run verify
 ```
 
-(On Linux or macOS the interpreter path is `venv/bin/python`.)
+This also builds the frontend and writes `artifacts/verification.json`. `npm.cmd test`
+omits the build. On Linux/macOS use `npm`; Python is discovered at
+`ai-pipeline/venv/bin/python`. Install the pinned test requirements first. These local
+counts include available raw Spider databases and generated training files; those
+artifact-dependent cases may skip on a fresh clone/CI and must be reported as skips.
 
 ---
 
@@ -70,7 +71,7 @@ rows exist as tests and the rest are listed in 5.5.
 |---:|---|---|---|
 | 1 | `validateFullName()` | Registration validator in `backend/src/routes/auth.routes.js` (`name` required, trimmed, at most 200 characters) → `backend/tests/auth.test.js` | Partly: names with digits or symbols are accepted by design, so the "Umer123 rejected" rows were removed |
 | 2 | `validateEmail()` | `isEmail()` validator + unique `users.email` → `auth.test.js` | Exists |
-| 3 | `validatePassword()` | `isLength({ min: 8 })` → `auth.test.js` | Partly: the "toggle visibility" row is a UI behaviour with no automated test |
+| 3 | `validatePassword()` | `isLength({ min: 8 })` → `auth.test.js`; `PasswordInput` → `pages.routing.test.jsx` | Exists, including login/register visibility tests |
 | 4 | `loginAuthentication()` | `auth.controller.login` → `auth.test.js` | Exists |
 | 5 | `generateJWTToken()` | `issueToken()` in `auth.controller.js` (60-minute JWT with user id, email, role, workspace id) → `auth.test.js` | Exists (via the login endpoint) |
 | 6 | `validateJWTToken()` | `auth.middleware.js` → `auth.test.js` | Exists |
@@ -130,7 +131,7 @@ In the tables below, "Actual result" is "Pass" followed by the exact test name.
 
 ### Unit Testing 3: JWT validation (`auth.middleware.js`)
 
-**Related requirement:** FR1.5 Maintain and Expire User Sessions
+**Related requirement:** Session/JWT security behavior. Original FR1.5 concerns prolonging a session with Remember me; ordinary token expiry does not verify that requirement.
 **Test file:** `backend/tests/auth.test.js`
 
 | No. | Test case / test script | Attribute and value | Expected result | Actual result |
@@ -145,7 +146,7 @@ In the tables below, "Actual result" is "Pass" followed by the exact test name.
 
 ### Unit Testing 4: Permission check (`requirePermission()`, `config/permissions.js`)
 
-**Related requirement:** FR1.6 Role-Based Access Control
+**Related requirement:** FR10.2 Role-Based Access Control. Original FR1.6 is password recovery, which this case does not verify.
 **Test file:** `backend/tests/rbac.test.js` (describe block `requirePermission() (unit)`, 29 tests)
 
 | No. | Test case / test script | Attribute and value | Expected result | Actual result |
@@ -342,7 +343,7 @@ The frontend uses the same matrix to show or hide controls: `frontend/src/__test
 
 ### Unit Testing 16: CSV export (`toCSV()`, `escapeCSV()`)
 
-**Related requirement:** FR6.6 Export Raw Dataset Locally; FR9.5 Export Audit Logs
+**Related requirement:** FR6.5 Export Raw Dataset Locally; FR9.5 Export Audit Logs
 **Test file:** `frontend/src/__tests__/csv.test.js` (8 tests)
 
 | No. | Test case / test script | Attribute and value | Expected result | Actual result |
@@ -482,7 +483,7 @@ lead to a clarification instead of SQL.
 | 63 | Formatting | numbers, dates, nulls | Formatted | `formats numbers, dates and nulls` | Pass |
 | 64 | CSV export | full result | CSV downloaded | `exports the full result as CSV` | Pass |
 | 65 | Schema changed | `suggest_refresh` | "Refresh schema" offered and works | `offers "Refresh schema" on suggest_refresh and refreshes that connection` | Pass |
-| 66 | Slow answer | no response in 95 s | Timeout message | `shows a timeout message when the client gives up after 95 s` | Pass |
+| 66 | Slow answer | no response in 220 s | Timeout message | `shows a timeout message when the client gives up after 220 s` | Pass |
 
 ### Functional Testing 9: Saved Insights (replaces Dashboard Management in this version)
 
@@ -691,7 +692,7 @@ the HTTP boundary.
 
 | Test case / test script | Attribute and value | Expected result | Actual result | Result |
 |---|---|---|---|---|
-| Backend sends trace id and service key | `POST /api/ask` | `X-Trace-Id`, `x-service-key`, 90 s timeout | `the AI client sends it as X-Trace-Id with the service key and a 90 s timeout` | Pass |
+| Backend sends trace id and service key | `POST /api/ask` | `X-Trace-Id`, `x-service-key`, 180 s timeout | `the AI client sends it as X-Trace-Id with the service key and a 180 s timeout` | Pass |
 | AI service rejects a wrong key | bad `x-service-key` | 401 | `test_run_rejects_bad_service_key` (pytest) | Pass |
 | AI service with no key configured | key unset | Rejects every call | `test_run_rejects_everything_when_no_key_configured` (pytest) | Pass |
 | AI service echoes the trace id and stages | `X-Trace-Id` header | Same id; per-stage list | `test_run_echoes_trace_id_and_returns_stages` (pytest) | Pass |
@@ -730,7 +731,7 @@ the HTTP boundary.
 | Test case / test script | Attribute and value | Expected result | Actual result | Result |
 |---|---|---|---|---|
 | Ask request shape | question + connection | Body `{question, connection_id}`; result card with chart | `posts {question, connection_id} and renders the result card with a chart` | Pass |
-| Client timeout and rerun | ask / rerun | 95 s timeout; rerun sends no body | `ask() posts with a 95 s client timeout and rerun sends no body` | Pass |
+| Client timeout and rerun | ask / rerun | 220 s timeout; rerun sends no body | `ask() posts with a 220 s client timeout (> 180 s AI + 30 s exec) and rerun sends no body` | Pass |
 | Pin uses the chosen chart | override then pin | Saved config is the overridden chart | `pins the currently selected (overridden) chart with a title` | Pass |
 | Viewer opens an Editor's pin | Viewer | Re-run by trace id, saved chart, read-only | `Viewer opens an Editor's pin: re-runs by trace id and applies the saved chart, read-only` | Pass |
 
@@ -759,43 +760,54 @@ the feature is not part of the 60% version or the behaviour differs by design.
 | `extractMongoSchema()`, `generateMongoPipeline()`, MongoDB connection, execution and result-view tests (Unit 10-row 2, 11-row 2, 13, 20, 23-row 2; Functional 16, 25, 26, 38, 39, 43, 50) | MongoDB support is deferred | Add with the MongoDB connector |
 | Dashboard create / widget save / drag / resize / delete / version history (Functional 55 to 62; Integration "Visualization to Dashboard Management Flow") | The drag-and-drop dashboard builder (Module 8) is deferred; Saved Insights is the current replacement | Add with Module 8 |
 | Google OAuth, password reset | Not implemented | Add with the features |
-| Logout and browser back button after logout (Functional 6, 7) | Logout clears the token in the browser; no automated test yet | Add a Vitest test |
-| Toggle password visibility (Unit 3, row 4) | UI-only behaviour | Add a Vitest test |
 | Reject digits or symbols in names (Unit 1, rows 2 and 3) | Not a rule of the system: names such as "O'Brien" are valid | Removed |
 | Reject duplicate connection names (Unit 11, row 4; Functional 21) | Not enforced: two connections may share a name | Decide whether to enforce; add a unique constraint and test if so |
 | Wrong database password (Unit 10, row 3; Functional 17) | The test cluster uses trust authentication, so any password is accepted | Run against a password-authenticated cluster in CI |
 | Malformed cached schema rejected (Unit 14, row 4) | No such validation exists | Add if schema caching gains external input |
-| Ask with no cached schema → 400 (Business Rule 3, Rule 2) | Implemented, not tested | Add a Jest test |
 | Language-model output quality (Unit 19 rows 1 to 3) | Depends on the model; not a deterministic unit test | Measured by execution accuracy in 4.2 |
 
 ---
 
 ## How the counts were produced
 
-These commands were run on 15 October 2026 between 13:00 and 13:30, on commit `43bb3f3`
-(branch `feat/60-percent`) with a clean backend and frontend; the counts above were
-copied from their output. Uncommitted changes made after that time (new backend rate
-limits, login changes, migration 0008, `ai-training/tests/test_retrain_kit.py`) are not
-included. **Re-run the four commands and update the counts before pasting this chapter.**
+Root `npm.cmd run verify` ran on 16 October 2026 against the current working tree on
+`feat/60-percent`. It ran the four suites sequentially and built the frontend. The
+counts were copied from actual tool output; no model weights were loaded by tests.
+`artifacts/verification.json` records the suite exit codes and durations. The final
+run passed every suite, with no skipped local tests.
 
 | Suite | Command (from `datasphere-ai/`) | Output summary |
 |---|---|---|
-| Backend | `cd backend && npx jest --runInBand --json` (`npm test` runs the same) | `Test Suites: 11 passed, 11 total` / `Tests: 329 passed, 329 total` (102 s) |
-| AI service | `ai-pipeline/venv/Scripts/python.exe -m pytest tests -v` (from `ai-pipeline/`) | `308 passed, 1 warning` (30 s); the warning is a LangGraph deprecation notice |
-| Evaluation scripts | `../ai-pipeline/venv/Scripts/python.exe -m pytest tests -v` (from `ai-training/`) | `35 passed, 1 warning` |
-| Frontend | `cd frontend && npx vitest run` | `Test Files 10 passed (10)` / `Tests 125 passed (125)` (92 s) |
+| Backend | `npm.cmd test -- --silent` (from `backend/`) | `12 passed` suites / `368 passed` tests |
+| AI service | `venv/Scripts/python.exe -m pytest tests -q` (from `ai-pipeline/`) | `353 passed, 1 warning` |
+| Evaluation/training | `../ai-pipeline/venv/Scripts/python.exe -m pytest tests -q -ra` (from `ai-training/`) | `68 passed, 1 warning` |
+| Frontend | `npm.cmd test -- --reporter=dot` (from `frontend/`) | `10 passed` files / `133 passed` tests |
+| Production build | `npm.cmd run build` (from `frontend/`) | Vite build succeeded; 924 modules transformed |
 
-Note on the frontend run: when the four suites were first started at the same time on
-the laptop, one Vitest test (`routing + permission guards > Admin sees every section and
-can open the audit log`) exceeded its 20-second timeout under the CPU load. Run on its
-own, the suite passed 125 of 125. The test is timing-sensitive on a loaded machine, not
-failing.
+The Python warning concerns LangGraph's future serializer defaults. Tests and the
+real-model evaluation are separate workloads; CPU timings vary under shared load.
 
-Test files per suite: backend `auth`, `rbac`, `ownership`, `connections`, `propagation`,
-`execution`, `crypto`, `audit`, `audit-api`, `insights`, `legacy-migration`
-(`.test.js`); AI service `test_validator.py` (164), `test_schema_linker.py` (40),
-`test_nl2sql_service.py` (38), `test_pipeline.py` (36), `test_notebook_prompt.py` (18),
-`test_literal_repair.py` (12); evaluation `test_evaluate.py` (33),
-`test_evaluate_pipeline.py` (2); frontend `recommendChart` (19), `pages.connections`
-(19), `insights` (17), `components` (15), `pages.routing` (13), `permissions` (9),
-`pages.audit` (9), `csv` (8), `pages.chat` (8), `pages.insights` (8).
+An additional `npm.cmd run smoke:wire` check passed seven real HTTP integration
+conditions: Editor visibility, foreign-workspace 404, early BLOCKED status, shared
+SECURITY audit trace, clarification, Viewer denial, and no model/external inference.
+It starts/stops its own temporary FastAPI service, uses real schema/test databases,
+and does not mock the AI HTTP service. These seven checks are separate from the 922
+suite tests. This path exercises pre-inference outcomes, not real-model answers.
+
+Current files also include backend `ratelimit.test.js`, AI `test_intent_safety.py`, and
+training `test_retrain_kit.py`. Newly verified SDD cases include:
+
+| Test | File |
+|---|---|
+| `logout clears the session and browser back cannot reopen a protected page` | `frontend/src/__tests__/pages.routing.test.jsx` |
+| `shows and hides a password without changing it or submitting the form` | Same |
+| `allows password visibility to be toggled during registration` | Same |
+| `a connection without cached schema returns 400 before inference` | `backend/tests/execution.test.js` |
+| `a failed QUESTION audit write prevents inference and execution` | `backend/tests/audit.test.js` |
+| `an explicit write request blocked before generation retains a SECURITY trace` | Same |
+| `test_explicit_write_requests_block_before_the_model` (11 cases) | `ai-pipeline/tests/test_intent_safety.py` |
+| `test_analytical_questions_are_not_write_requests` (8 cases) | Same |
+| `test_evaluation_forces_local_fallback_and_supports_cached_weights` | `ai-training/tests/test_evaluate_pipeline.py` |
+| Missing monthly bucket, retained filters/aliases/grouping, unsafe/complex query exclusions, graph repair trace (13 cases) | `ai-pipeline/tests/test_time_repair.py` |
+| `test_correction_can_remind_the_model_of_real_schema_without_changing_the_system_prompt` | `ai-pipeline/tests/test_nl2sql_service.py` |
+| `test_focused_evaluation_selects_frozen_ids_and_rejects_unknown_ids` | `ai-training/tests/test_evaluate_pipeline.py` |

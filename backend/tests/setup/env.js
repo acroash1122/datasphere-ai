@@ -22,7 +22,15 @@ env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789
 // The AI service is always mocked in tests; this URL is never reachable
 env.AI_SERVICE_URL    = 'http://127.0.0.1:9';
 env.AI_SERVICE_SECRET = 'test-service-key';
-env.AI_TIMEOUT_MS     = '90000';
+env.AI_TIMEOUT_MS     = '180000';
+
+// Connection policy + rate limits: defaults, whatever backend/.env says
+// (individual tests switch them on and restore them)
+env.ALLOWED_DB_HOSTS            = '';
+env.BLOCK_SUPERUSER_CONNECTIONS = 'false';
+env.RATE_LIMIT_IN_TESTS         = 'off';
+env.RATE_LIMIT_MAX              = '1000';
+env.AUTH_RATE_LIMIT_MAX         = '20';
 
 // Demo database (same cluster) used by the connection tests
 env.TEST_DEMO_DB_NAME = env.TEST_DEMO_DB_NAME || 'datasphere_demo';

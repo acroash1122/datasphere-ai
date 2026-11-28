@@ -16,7 +16,8 @@ const SECRET_KEY_RE = /^(password|passwd|pass|db_password|password_hash|new_pass
 const ENCRYPTED_KEY_RE = /^encrypted_/i;
 
 const isSecretKey = (key) =>
-  typeof key === 'string' && (SECRET_KEY_RE.test(key) || ENCRYPTED_KEY_RE.test(key));
+  typeof key === 'string' && (SECRET_KEY_RE.test(key) || ENCRYPTED_KEY_RE.test(key)
+    || /^(?:invitation_?token|invite_?token|token_hash|acceptance_?url|invitation_?link|smtp_pass)$/i.test(key));
 
 // postgres://user:pass@host  /  postgresql://user@host  → postgres://[REDACTED]@host
 const PG_URI_RE = /\b(postgres(?:ql)?:\/\/)[^\s@/'"]+@/gi;
@@ -33,6 +34,7 @@ function redactString(s) {
     .replace(PG_URI_RE, `$1${MASK}@`)
     .replace(JWT_RE, MASK)
     .replace(BEARER_RE, `$1 ${MASK}`)
+    .replace(/([#?&]token=)[A-Za-z0-9_-]+/gi, `$1${MASK}`)
     .replace(KV_PASSWORD_RE, `$1=${MASK}`);
 }
 
@@ -42,9 +44,13 @@ function redactString(s) {
  * @param {boolean} [opts.dropSecretKeys=false] drop secret keys entirely instead of masking
  * @param {Set<string>} [opts.dropKeys]         extra keys to drop (e.g. 'rows')
  * @param {number} [opts.maxString=0]           truncate long strings (0 = no limit)
+ * @param {Set<string>} [opts.verbatimKeys]     keys whose STRING values are kept exactly
+ *                                              (no pattern masking, no truncation) — the
+ *                                              audit trail's sql / previous_sql are the
+ *                                              business record and the SQL that executes
  */
 function redactValue(value, opts = {}, seen = new WeakSet(), depth = 0) {
-  const { dropSecretKeys = false, dropKeys, maxString = 0 } = opts;
+  const { dropSecretKeys = false, dropKeys, maxString = 0, verbatimKeys } = opts;
   if (typeof value === 'string') {
     const r = redactString(value);
     return maxString && r.length > maxString ? `${r.slice(0, maxString)}…[truncated]` : r;
@@ -67,6 +73,10 @@ function redactValue(value, opts = {}, seen = new WeakSet(), depth = 0) {
     if (dropKeys && dropKeys.has(k)) continue;
     if (isSecretKey(k)) {
       if (!dropSecretKeys) out[k] = MASK;
+      continue;
+    }
+    if (verbatimKeys && verbatimKeys.has(k) && typeof v === 'string') {
+      out[k] = v;
       continue;
     }
     out[k] = redactValue(v, opts, seen, depth + 1);

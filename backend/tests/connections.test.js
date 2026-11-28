@@ -2,7 +2,10 @@
  * Connections (plan 1.4 / 1.5) against the real demo DB on the test cluster:
  * config-object connections (URI-hostile passwords), SSL default, write-
  * privilege warning, schema extraction (PK/FK, row counts), refresh by hash,
- * edit re-tests before saving, soft delete + pool eviction.
+ * edit re-tests before saving, soft delete + pool eviction. Plus the
+ * connection policy: DataSphere's own system DB is refused (create / edit /
+ * refresh), ALLOWED_DB_HOSTS, BLOCK_SUPERUSER_CONNECTIONS, and failures are
+ * reported as generic categories (no raw driver text → no port probing).
  *
  * NOTE: the test cluster uses trust auth, so a wrong password would still
  * connect. That is why the "password passed verbatim, no URI" guarantee is ALSO
@@ -15,7 +18,9 @@ const app     = require('../src/app');
 const { DatabaseConnection, SchemaCache } = require('../src/models');
 const { encrypt, decrypt } = require('../src/services/encryption.service');
 const { buildPgConfig, decryptConfig, resolveSsl, isCloudHost } = require('../src/services/connectionConfig');
-const { privilegeWarningFrom } = require('../src/services/connectionTester');
+const {
+  privilegeWarningFrom, connectionFailureCategory, isSystemSchema, CONNECTION_FAILURES, SYSTEM_DB_MESSAGE,
+} = require('../src/services/connectionTester');
 const { computeSchemaHash }    = require('../src/services/schemaExtractor');
 const poolRegistry = require('../src/services/poolRegistry');
 const { DEMO, unique, resetData, createUser, authHeader, closeAll } = require('./helpers/fixtures');
@@ -25,6 +30,7 @@ const SUFFIX       = crypto.randomBytes(4).toString('hex');
 const AT_ROLE      = `ds_test_at_${SUFFIX}`;
 const AT_PASSWORD  = 'p@ss:w0rd@evil.host:5432/db?sslmode=disable#frag';
 const SCRATCH_DB   = `datasphere_conn_scratch_${SUFFIX}`;
+const LOOKALIKE_DB = `datasphere_conn_sysfp_${SUFFIX}`;   // gains the system-DB fingerprint later
 
 const adminClient = (database) => new pg.Client({
   host: DEMO.host, port: DEMO.port, database,
@@ -45,6 +51,7 @@ beforeAll(async () => {
     await demo.query(`GRANT USAGE ON SCHEMA public TO ${AT_ROLE}`);
     await demo.query(`GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${AT_ROLE}`);
     await demo.query(`CREATE DATABASE ${SCRATCH_DB}`);
+    await demo.query(`CREATE DATABASE ${LOOKALIKE_DB}`);
   } finally {
     await demo.end();
   }
@@ -56,6 +63,7 @@ afterAll(async () => {
   await demo.connect();
   try {
     await demo.query(`DROP DATABASE IF EXISTS ${SCRATCH_DB} WITH (FORCE)`);  // first: holds grants too
+    await demo.query(`DROP DATABASE IF EXISTS ${LOOKALIKE_DB} WITH (FORCE)`);
     await demo.query(`DROP OWNED BY ${AT_ROLE}`);       // removes its grants in the demo DB
     await demo.query(`DROP ROLE IF EXISTS ${AT_ROLE}`);
   } finally {
@@ -120,6 +128,32 @@ describe('connectionConfig (unit)', () => {
     expect(privilegeWarningFrom({ is_superuser: true, writable_tables: [] })).toMatch(/superuser/);
     expect(privilegeWarningFrom({ is_superuser: false, writable_tables: ['public.orders'] }))
       .toMatch(/INSERT, UPDATE or DELETE on 1 table\(s\) \(public\.orders\)/);
+  });
+
+  test('connection failures map to generic categories', () => {
+    const err = (code, message = 'x') => Object.assign(new Error(message), { code });
+    expect(connectionFailureCategory(err('28P01', 'password authentication failed for user "bob"'))).toBe('AUTH');
+    expect(connectionFailureCategory(err('28000'))).toBe('AUTH');
+    expect(connectionFailureCategory(err('3D000', 'database "x" does not exist'))).toBe('NO_DATABASE');
+    expect(connectionFailureCategory(err('ECONNREFUSED', 'connect ECONNREFUSED 10.0.0.5:6379'))).toBe('UNREACHABLE');
+    expect(connectionFailureCategory(err('ENOTFOUND', 'getaddrinfo ENOTFOUND db.internal'))).toBe('UNREACHABLE');
+    expect(connectionFailureCategory(err('EHOSTUNREACH'))).toBe('UNREACHABLE');
+    expect(connectionFailureCategory(err('ETIMEDOUT'))).toBe('TIMEOUT');
+    expect(connectionFailureCategory(err(undefined, 'Connection terminated due to connection timeout'))).toBe('TIMEOUT');
+    expect(connectionFailureCategory(err(undefined, 'The server does not support SSL connections'))).toBe('SSL');
+    expect(connectionFailureCategory(err('DEPTH_ZERO_SELF_SIGNED_CERT', 'self-signed certificate'))).toBe('SSL');
+    expect(connectionFailureCategory(err('ECONNRESET', 'read ECONNRESET'))).toBe('OTHER');
+    expect(connectionFailureCategory(err('08P01', 'server sent garbage'))).toBe('OTHER');
+    expect(CONNECTION_FAILURES.OTHER).toBe('Connection failed. Check host, port, database name and credentials.');
+    for (const msg of Object.values(CONNECTION_FAILURES)) expect(msg).toMatch(/^Connection failed/);
+  });
+
+  test('isSystemSchema() needs all three fingerprint tables', () => {
+    const schema = (...names) => ({ tables: names.map(name => ({ name, columns: [] })) });
+    expect(isSystemSchema(schema('SequelizeMeta', 'audit_events', 'database_connections', 'users'))).toBe(true);
+    expect(isSystemSchema(schema('audit_events', 'database_connections'))).toBe(false);
+    expect(isSystemSchema(schema('orders'))).toBe(false);
+    expect(isSystemSchema(null)).toBe(false);
   });
 
   test('schema hash ignores key order and row counts, but not structure', () => {
@@ -202,22 +236,74 @@ describe('POST /api/connections', () => {
     });
   });
 
-  test('unreachable host → 400 and nothing is saved', async () => {
+  test('unreachable host → 400 with a generic category (no driver text) and nothing is saved', async () => {
     const before = await DatabaseConnection.count({ paranoid: false });
     const res = await post(body({ host: 'no-such-host.invalid' }));
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/^Connection failed/);
+    expect(res.body.error).toBe(CONNECTION_FAILURES.UNREACHABLE);
+    expect(res.body.error).not.toMatch(/no-such-host|ENOTFOUND|getaddrinfo/);
     expect(await DatabaseConnection.count({ paranoid: false })).toBe(before);
   });
 
-  test('wrong port → 400', async () => {
+  test('wrong port → 400, the same category, no address or errno echoed', async () => {
     const res = await post(body({ port: 1 }));
     expect(res.status).toBe(400);
+    expect(res.body.error).toBe(CONNECTION_FAILURES.UNREACHABLE);
+    expect(res.body.error).not.toMatch(/ECONNREFUSED|127\.0\.0\.1|:1\b/);
   });
 
-  test('unknown database → 400', async () => {
+  test('unknown database → 400 "database does not exist" (name not echoed)', async () => {
     const res = await post(body({ database_name: `missing_${SUFFIX}` }));
     expect(res.status).toBe(400);
+    expect(res.body.error).toBe(CONNECTION_FAILURES.NO_DATABASE);
+    expect(res.body.error).not.toContain(SUFFIX);
+  });
+
+  test('DataSphere\'s own system database is refused (400) and nothing is saved', async () => {
+    const before = await DatabaseConnection.count({ paranoid: false });
+    const res = await post(body({ database_name: process.env.SYSTEM_DB_NAME }));   // datasphere_test
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe(SYSTEM_DB_MESSAGE);
+    expect(res.body.error).toBe("This is DataSphere's own system database and cannot be used as a data source.");
+    expect(await DatabaseConnection.count({ paranoid: false })).toBe(before);
+    // ...also with a SELECT-only role that cannot read those tables (pg_class check)
+    const ro = await post(body({ database_name: process.env.SYSTEM_DB_NAME, db_username: AT_ROLE, db_password: AT_PASSWORD }));
+    expect(ro.status).toBe(400);
+    expect(ro.body.error).toBe(SYSTEM_DB_MESSAGE);
+  });
+
+  test('ALLOWED_DB_HOSTS: only listed hosts (case-insensitive); unset allows all', async () => {
+    const saved = process.env.ALLOWED_DB_HOSTS;
+    try {
+      process.env.ALLOWED_DB_HOSTS = 'db.allowed.example, 10.1.2.3';
+      const before = await DatabaseConnection.count({ paranoid: false });
+      const refused = await post(body());                                   // host: localhost
+      expect(refused.status).toBe(400);
+      expect(refused.body.error).toMatch(/not allowed on this server/);
+      expect(await DatabaseConnection.count({ paranoid: false })).toBe(before);
+
+      process.env.ALLOWED_DB_HOSTS = ` DB.Allowed.Example , ${DEMO.host.toUpperCase()} `;
+      expect((await post(body())).status).toBe(201);
+
+      process.env.ALLOWED_DB_HOSTS = '';
+      expect((await post(body())).status).toBe(201);
+    } finally {
+      process.env.ALLOWED_DB_HOSTS = saved;
+    }
+  });
+
+  test('BLOCK_SUPERUSER_CONNECTIONS=true refuses superusers; a read-only role still connects', async () => {
+    const saved = process.env.BLOCK_SUPERUSER_CONNECTIONS;
+    try {
+      process.env.BLOCK_SUPERUSER_CONNECTIONS = 'true';
+      const su = await post(body());
+      expect(su.status).toBe(400);
+      expect(su.body.error).toMatch(/superuser/);
+      const ro = await post(body({ db_username: DEMO.readonly.user, db_password: DEMO.readonly.password }));
+      expect(ro.status).toBe(201);
+    } finally {
+      process.env.BLOCK_SUPERUSER_CONNECTIONS = saved;
+    }
   });
 
   test.each([
@@ -299,14 +385,35 @@ describe('POST /api/connections/:connectionId/refresh', () => {
     expect(cols('part_notes').part_rev).toMatchObject({ is_foreign_key: true, references_table: 'parts', references_column: 'rev' });
   });
 
-  test('an unreachable database → 400 and status ERROR', async () => {
+  test('an unreachable database → 400 (generic category) and status ERROR', async () => {
     const created = await post(body());
     const row = await DatabaseConnection.findByPk(created.body.connection.id);
     await row.update({ port: 1 });
     const res = await refresh(row.id);
     expect(res.status).toBe(400);
+    expect(res.body.error).toBe(`Schema refresh failed. ${CONNECTION_FAILURES.UNREACHABLE}`);
     await row.reload();
     expect(row.status).toBe('ERROR');
+  });
+
+  test('a database that turns into a system-DB look-alike is refused on refresh; the cache is kept', async () => {
+    const created = await post(body({ database_name: LOOKALIKE_DB }));
+    expect(created.status).toBe(201);
+    const id = created.body.connection.id;
+    const cachedBefore = (await SchemaCache.findOne({ where: { connection_id: id } })).schema_hash;
+
+    const db = adminClient(LOOKALIKE_DB);
+    await db.connect();
+    await db.query(`CREATE TABLE "SequelizeMeta" (name TEXT PRIMARY KEY);
+                    CREATE TABLE audit_events (id BIGSERIAL PRIMARY KEY);
+                    CREATE TABLE database_connections (id UUID PRIMARY KEY);`);
+    await db.end();
+
+    const res = await refresh(id);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe(SYSTEM_DB_MESSAGE);
+    expect((await SchemaCache.findOne({ where: { connection_id: id } })).schema_hash).toBe(cachedBefore);
+    expect((await DatabaseConnection.findByPk(id)).status).toBe('ERROR');
   });
 });
 
@@ -323,9 +430,29 @@ describe('PUT /api/connections/:connectionId', () => {
     const before = (await DatabaseConnection.findByPk(id)).toJSON();
     const res = await put(id, body({ connection_name: 'renamed', host: 'no-such-host.invalid', db_username: AT_ROLE }));
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/^Connection failed/);
+    expect(res.body.error).toBe(CONNECTION_FAILURES.UNREACHABLE);
     const after = (await DatabaseConnection.findByPk(id)).toJSON();
     expect(after).toEqual(before);
+  });
+
+  test('re-pointing at the system database is refused and NOTHING is saved', async () => {
+    const before = (await DatabaseConnection.findByPk(id)).toJSON();
+    const res = await put(id, body({ database_name: process.env.SYSTEM_DB_NAME }));
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe(SYSTEM_DB_MESSAGE);
+    expect((await DatabaseConnection.findByPk(id)).toJSON()).toEqual(before);
+  });
+
+  test('ALLOWED_DB_HOSTS is enforced on edit too', async () => {
+    const saved = process.env.ALLOWED_DB_HOSTS;
+    try {
+      process.env.ALLOWED_DB_HOSTS = 'db.allowed.example';
+      const res = await put(id, { ...body({ db_username: AT_ROLE }), db_password: undefined });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/not allowed on this server/);
+    } finally {
+      process.env.ALLOWED_DB_HOSTS = saved;
+    }
   });
 
   test('omitting db_password keeps the old one', async () => {

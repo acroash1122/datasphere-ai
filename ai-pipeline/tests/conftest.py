@@ -15,6 +15,9 @@ os.environ['LLM_FALLBACK'] = 'off'
 os.environ['OPENAI_API_KEY'] = ''
 os.environ['API_SECRET_KEY'] = 'test-service-key'
 os.environ['INTERNAL_SERVICE_KEY'] = ''
+# Existing suites exercise the legacy baseline contract. Hybrid tests explicitly
+# enable the feature and mock its model; never load weights from an old test.
+os.environ['HYBRID_INTENT'] = 'off'
 os.environ.pop('LLM_CACHE_FILE', None)
 
 

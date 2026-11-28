@@ -1,0 +1,193 @@
+{
+  "meta": {
+    "prompt_style": "chat",
+    "checkpoint": "C:\\University\\FYP\\Project(DataSphere)\\datasphere-ai\\ai-pipeline\\output\\checkpoint-875",
+    "device": "cpu",
+    "test_file": "C:\\University\\FYP\\Project(DataSphere)\\datasphere-ai\\ai-training\\data\\processed\\pg_test.jsonl",
+    "llm_fallback": "off",
+    "selected_ids": [
+      "pg_022",
+      "pg_024",
+      "pg_027",
+      "pg_029",
+      "pg_030",
+      "pg_031",
+      "pg_033",
+      "pg_040"
+    ],
+    "wall_time_s": 668.0,
+    "created_at": "2026-10-16T18:34:19+00:00"
+  },
+  "summary": {
+    "n": 8,
+    "execution_accuracy": 62.5,
+    "approved_rate": 100.0,
+    "status_counts": {
+      "APPROVED": 8
+    },
+    "fixable_seen": 4,
+    "fixable_recovered": 4,
+    "fixable_recovery_rate": 100.0,
+    "external_calls_per_100": 0.0,
+    "avg_latency_s": 78.97
+  },
+  "results": [
+    {
+      "id": "pg_022",
+      "category": "join",
+      "question": "What is the total revenue by region?",
+      "gold_sql": "SELECT c.region, SUM(o.total) AS revenue FROM orders o JOIN customers c ON c.id = o.customer_id GROUP BY c.region;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  SUM(orders.total),\n  customers.region\nFROM orders\nJOIN customers\n  ON orders.customer_id = customers.id\nGROUP BY\n  customers.region\nLIMIT 1000",
+      "attempts": 2,
+      "attempt_statuses": [
+        "FIXABLE",
+        "APPROVED"
+      ],
+      "recovered": true,
+      "had_fixable": true,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 199.765,
+      "execution_match": true,
+      "pred_error": null
+    },
+    {
+      "id": "pg_024",
+      "category": "join",
+      "question": "What is the total sales amount for each product category?",
+      "gold_sql": "SELECT p.category, SUM(oi.quantity * oi.unit_price) AS sales FROM order_items oi JOIN products p ON p.id = oi.product_id GROUP BY p.category;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  SUM(T2.quantity * T2.unit_price),\n  T1.category\nFROM products AS T1\nJOIN order_items AS T2\n  ON T1.id = T2.product_id\nGROUP BY\n  T1.category\nLIMIT 1000",
+      "attempts": 2,
+      "attempt_statuses": [
+        "FIXABLE",
+        "APPROVED"
+      ],
+      "recovered": true,
+      "had_fixable": true,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 125.548,
+      "execution_match": true,
+      "pred_error": null
+    },
+    {
+      "id": "pg_027",
+      "category": "join",
+      "question": "What is the average order total in each region?",
+      "gold_sql": "SELECT c.region, AVG(o.total) AS average_total FROM orders o JOIN customers c ON c.id = o.customer_id GROUP BY c.region;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  AVG(T1.total),\n  T2.region\nFROM orders AS T1\nJOIN customers AS T2\n  ON T1.customer_id = T2.id\nGROUP BY\n  T2.region\nLIMIT 1000",
+      "attempts": 2,
+      "attempt_statuses": [
+        "FIXABLE",
+        "APPROVED"
+      ],
+      "recovered": true,
+      "had_fixable": true,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 63.779,
+      "execution_match": true,
+      "pred_error": null
+    },
+    {
+      "id": "pg_029",
+      "category": "time",
+      "question": "Show the monthly revenue in 2025.",
+      "gold_sql": "SELECT date_trunc('month', order_date)::date AS month, SUM(total) AS revenue FROM orders WHERE order_date >= DATE '2025-01-01' AND order_date < DATE '2026-01-01' GROUP BY 1 ORDER BY 1;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  DATE_TRUNC('MONTH', \"orders\".\"order_date\") AS period,\n  SUM(total)\nFROM orders\nWHERE\n  EXTRACT(YEAR FROM order_date) = 2025\nGROUP BY\n  DATE_TRUNC('MONTH', \"orders\".\"order_date\")\nORDER BY\n  DATE_TRUNC('MONTH', \"orders\".\"order_date\") ASC\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 24.907,
+      "execution_match": true,
+      "pred_error": null
+    },
+    {
+      "id": "pg_030",
+      "category": "time",
+      "question": "How many orders were placed each month in 2024?",
+      "gold_sql": "SELECT date_trunc('month', order_date)::date AS month, COUNT(*) AS order_count FROM orders WHERE order_date >= DATE '2024-01-01' AND order_date < DATE '2025-01-01' GROUP BY 1 ORDER BY 1;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  COUNT(*),\n  TO_CHAR(CAST(order_date AS TIMESTAMP), 'YYYY-MM')\nFROM orders\nWHERE\n  TO_CHAR(CAST(order_date AS TIMESTAMP), 'YYYY') = '2024'\nGROUP BY\n  TO_CHAR(CAST(order_date AS TIMESTAMP), 'YYYY-MM')\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 22.942,
+      "execution_match": false,
+      "pred_error": null
+    },
+    {
+      "id": "pg_031",
+      "category": "time",
+      "question": "What was the total revenue in each year?",
+      "gold_sql": "SELECT EXTRACT(YEAR FROM order_date)::int AS year, SUM(total) AS revenue FROM orders GROUP BY 1 ORDER BY 1;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  SUM(total),\n  EXTRACT(YEAR FROM order_date)\nFROM orders\nGROUP BY\n  EXTRACT(YEAR FROM order_date)\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 27.212,
+      "execution_match": true,
+      "pred_error": null
+    },
+    {
+      "id": "pg_033",
+      "category": "time",
+      "question": "How many new customers signed up in each year?",
+      "gold_sql": "SELECT EXTRACT(YEAR FROM created_at)::int AS year, COUNT(*) AS new_customers FROM customers GROUP BY 1 ORDER BY 1;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  COUNT(*),\n  EXTRACT(YEAR FROM created_at)\nFROM customers\nGROUP BY\n  EXTRACT(YEAR FROM created_at)\nLIMIT 1000",
+      "attempts": 1,
+      "attempt_statuses": [
+        "APPROVED"
+      ],
+      "recovered": false,
+      "had_fixable": false,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 20.061,
+      "execution_match": false,
+      "pred_error": null
+    },
+    {
+      "id": "pg_040",
+      "category": "top-n",
+      "question": "Which month of 2025 had the highest revenue?",
+      "gold_sql": "SELECT date_trunc('month', order_date)::date AS month, SUM(total) AS revenue FROM orders WHERE order_date >= DATE '2025-01-01' AND order_date < DATE '2026-01-01' GROUP BY 1 ORDER BY revenue DESC LIMIT 1;",
+      "status": "APPROVED",
+      "sql": "SELECT\n  T1.month\nFROM GENERATE_SERIES('2025-01', '2025-12', 1) AS T1\nJOIN orders AS T2\n  ON T1.month = EXTRACT(MONTH FROM T2.order_date)\nWHERE\n  CAST(T2.order_date AS TEXT) LIKE '2025%'\nGROUP BY\n  T1\nORDER BY\n  SUM(T2.total) DESC\nLIMIT 1",
+      "attempts": 3,
+      "attempt_statuses": [
+        "FIXABLE",
+        "FIXABLE",
+        "APPROVED"
+      ],
+      "recovered": true,
+      "had_fixable": true,
+      "external_calls": 0,
+      "clarify_message": null,
+      "latency_s": 147.562,
+      "execution_match": false,
+      "pred_error": "SQLSTATE 22P02: invalid input syntax for type integer: \"2025-01\""
+    }
+  ]
+}

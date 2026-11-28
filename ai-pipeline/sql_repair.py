@@ -211,3 +211,59 @@ def repair_sql(sql: str, schema=None) -> tuple:
     if not repairs:
         return sql, []
     return fixed, repairs
+
+
+def repair_time_grain(sql: str, intent: dict, schema) -> tuple:
+    """Restore a missing time bucket in a simple aggregate trend query.
+
+    The deterministic planner supplies the date column/grain. Keep every original
+    filter, join, aggregate and existing grouping; do not guess for nested queries,
+    windows, unsafe/unresolved SQL, or queries already projecting temporal data.
+    The graph validates the resulting SQL again before it can be executed.
+    """
+    grain = intent.get('time_grain')
+    ref = intent.get('time_column') or ''
+    if grain not in ('day', 'week', 'month', 'quarter', 'year') or '.' not in ref:
+        return sql, []
+    from validator import validate_sql
+    if validate_sql(sql, schema)['status'] != 'APPROVED':
+        return sql, []
+    tree = sqlglot.parse_one(sql, read='postgres')
+    if (not isinstance(tree, exp.Select) or tree.args.get('with_')
+            or list(tree.find_all(exp.Subquery, exp.Window))
+            or len(list(tree.find_all(exp.Select))) != 1
+            or not any(_own_aggregates(p, tree) for p in tree.expressions)):
+        return sql, []
+    table_name, column_name = ref.rsplit('.', 1)
+    tables = [t for t in tree.find_all(exp.Table) if t.name == table_name]
+    if len(tables) != 1:
+        return sql, []
+    flat = _flat_schema(schema)
+    # A projected date or an expression based on a date already controls the grain.
+    # Leave it alone: changing a wrong existing bucket requires model correction.
+    for projection in tree.expressions:
+        if any(_DATE_TYPE.search(_column_type(c, tree, flat) or '')
+               for c in projection.find_all(exp.Column)):
+            return sql, []
+    column = exp.column(column_name, table=tables[0].alias_or_name, quoted=True)
+    bucket = exp.Anonymous(this='DATE_TRUNC', expressions=[exp.Literal.string(grain), column])
+    # Use a free alias rather than overwriting an existing output label.
+    names = {p.alias_or_name.lower() for p in tree.expressions}
+    label = 'period'
+    while label in names:
+        label += '_bucket'
+    tree.set('expressions', [exp.alias_(bucket.copy(), label)] + tree.expressions)
+    group = tree.args.get('group')
+    if group and any(group.args.get(k) for k in ('cube', 'rollup', 'grouping_sets', 'all')):
+        return sql, []
+    expressions = list(group.expressions) if group else []
+    # Inserting a projection shifts positional GROUP BY/ORDER BY references.
+    if any(isinstance(e, exp.Literal) and not e.is_string for e in expressions):
+        return sql, []
+    order = tree.args.get('order')
+    if order and any(isinstance(e.this, exp.Literal) for e in order.expressions):
+        return sql, []
+    tree.set('group', exp.Group(expressions=[bucket.copy()] + expressions))
+    if order is None:
+        tree.set('order', exp.Order(expressions=[exp.Ordered(this=bucket.copy(), desc=False)]))
+    return tree.sql(dialect='postgres'), [f'added missing {grain} grouping on {ref} from the query plan']

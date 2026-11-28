@@ -7,7 +7,7 @@ require('dotenv').config();
 const express              = require('express');
 const cors                 = require('cors');
 const helmet               = require('helmet');
-const rateLimit            = require('express-rate-limit');
+const { apiLimiter }       = require('./middleware/rateLimits');
 const logger               = require('./config/logger');
 
 // ── Models + associations (one place: models/index.js) ───────────────────────
@@ -30,14 +30,10 @@ app.use(cors({
   credentials: true,
 }));
 
-// ── Rate limiting (skipped in automated tests) ────────────────────────────────
-if (process.env.NODE_ENV !== 'test') {
-  app.use(rateLimit({
-    windowMs: 15 * 60 * 1000,
-    max:      100,
-    message:  { error: 'Too many requests. Please try again later.' },
-  }));
-}
+// ── Rate limiting (middleware/rateLimits.js; skipped in automated tests) ─────
+// General API limit per IP (RATE_LIMIT_MAX, default 1000 / 15 min). The strict
+// per-account limiter sits on the login / register routes only.
+app.use('/api', apiLimiter);
 
 // ── Body parsing ──────────────────────────────────────────────────────────────
 app.use(express.json({ limit: '10mb' }));
@@ -51,9 +47,11 @@ app.get('/health', (_req, res) =>
 // ── API Routes ────────────────────────────────────────────────────────────────
 app.use('/api/auth',        authRoutes);
 app.use('/api/users',       userRoutes);
+app.use('/api/invitations', require('./routes/invitation.routes'));
 app.use('/api/connections', connectionRoutes);
 app.use('/api/insights',    insightRoutes);
 app.use('/api/audit',       auditRoutes);
+app.use('/api/conversations', require('./routes/conversation.routes'));
 app.use('/api',             askRoutes);         // POST /api/ask, POST /api/queries/:traceId/rerun
 
 // ── 404 ───────────────────────────────────────────────────────────────────────

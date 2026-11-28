@@ -15,11 +15,10 @@ How to read each entry:
 - **Evidence**: the file(s) the replacement was checked against (paths are relative to
   `datasphere-ai/`).
 
-**Code state.** Every claim was checked against commit `43bb3f3` (branch
-`feat/60-percent`, 15 October 2026). While this file was being written, another work
-stream was editing the backend without committing yet (rate limits, login, connection
-checks, pool keying, migration 0008). Where that affects the text it is noted (M6, H1).
-Re-check those entries after the change is committed.
+**Code state.** Initially prepared against commit `43bb3f3`; refreshed against the
+working tree on branch `feat/60-percent`, 16 October 2026. Rate limits, atomic login
+counts, connection checks, fingerprinted pools and migration 0008 are present and
+covered by local tests. Hosted CI and final document integration require separate evidence.
 
 Section 4.2 and Chapter 5 are rewritten in full in separate files:
 [SDD_4_2_RESULTS.md](SDD_4_2_RESULTS.md) and [SDD_CHAPTER5_TESTS.md](SDD_CHAPTER5_TESTS.md).
@@ -429,6 +428,14 @@ The graph is a LangGraph `StateGraph` (`ai-pipeline/graph.py`). LangChain itself
 used (pytest `test_default_path_imports_no_langchain`).
 
 ### C1. 4.1.2 Algorithm 6 (page 97)
+
+The current implementation also rejects explicit write requests before linking,
+returning INTENT/BLOCKED with no generation attempts. A simple aggregate trend may
+receive a missing planner-selected time bucket after generation; the SQL is then
+validated again. Corrector prompts retain the training system message and add
+schema reminders beside the validator errors. Include these refinements when copying
+the algorithm into the final SDD. APPROVED is a safety/schema verdict, not proof of
+PostgreSQL type correctness or of the intended analytical result.
 
 **Replace with:**
 
@@ -899,9 +906,8 @@ keeps one small connection pool per saved connection.
 > answers are cached, and the number of calls per day is capped. MongoDB support is planned
 > for a later version and is not part of the current implementation.
 
-Note: an uncommitted change in progress keys each pool by the connection id plus a
-fingerprint of its settings and adds a client-side query timeout (statement timeout + 5 s);
-the text above stays correct.
+Pools are keyed by connection ID plus a fingerprint of their settings, with a
+client-side query timeout equal to the statement timeout plus five seconds.
 
 Evidence: `backend/src/services/poolRegistry.js` (`POOL_MAX = 5`, `POOL_IDLE_MS = 30000`,
 `evictPool` on edit/delete), `ai-pipeline/llm_fallback.py`; Jest `connections.test.js`
@@ -1199,16 +1205,11 @@ version." Evidence: `backend/src/controllers/auth.controller.js` (`MAX_LOGIN_ATT
 
 ### M6. 4.3.6 rate limiting (page 107)
 
-**Problem.** "rate limiting ... on authentication and sensitive endpoints". At commit
-`43bb3f3` the code has one global limit of 100 requests per 15 minutes per client for all
-routes (`backend/src/app.js`), plus the per-account login lockout. An uncommitted change
-in progress (`backend/src/middleware/rateLimits.js`) replaces it with a general limit of
-1,000 requests per 15 minutes per IP on `/api` and a stricter limit of 20 attempts per
-15 minutes per IP and e-mail on login and registration. Once that change is committed,
-use: "A general limit of 1,000 API requests per 15 minutes per client, and a stricter
-limit of 20 login or registration attempts per 15 minutes per client and e-mail address,
-in addition to the 15-minute account lockout after five wrong passwords." If it is not
-committed, describe the single 100-per-15-minutes limit instead.
+**Replace with:** "A general limit of 1,000 API requests per 15 minutes per client IP,
+and a stricter limit of 20 login or registration attempts per 15 minutes per client IP
+and e-mail address, in addition to the 15-minute account lockout after five wrong
+passwords." Limits are configurable, stored per process, and tested in
+`backend/tests/ratelimit.test.js`.
 
 ### M7. Algorithm 5 (page 96) and Algorithm 11 (page 99)
 

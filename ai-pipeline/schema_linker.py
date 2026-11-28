@@ -565,6 +565,9 @@ def link_schema(question, schema_json, synonyms=None, threshold=FUZZ_THRESHOLD):
     return {
         'intent': intent,
         'confidence': max(confidence, 0.0),
+        # Backward-compatible name retained; this measures word coverage, not correctness.
+        'schema_match_coverage': max(confidence, 0.0),
+        'confidence_kind': 'schema_match_coverage',
         'target_table': target_table,
         'target_metric': target_metric,
         'grouping_dimension': grouping_dimension,

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, fireEvent, waitFor, within, configure } from '@testing-library/react';
 import AuditPage from '../pages/AuditPage';
 import UsersPage from '../pages/UsersPage';
+vi.mock('../services/invitationService', () => ({ getInvitations: vi.fn().mockResolvedValue({ data: { invitations: [], total: 0 } }) }));
 import { renderPage, signIn, res, apiError, USERS } from './pages.helpers';
 
 vi.mock('../services/auditService', () => ({ getAuditEvents: vi.fn(), getTrace: vi.fn(), exportAuditCsv: vi.fn() }));

@@ -1,0 +1,313 @@
+{
+  "kind": "DETERMINISTIC_AND_MOCKED",
+  "real_model": "NOT RUN",
+  "warning": "Controlled SQL queues and fixture interpretations test guard behavior, not Qwen quality. SQLite fixtures are not PostgreSQL execution.",
+  "generation_settings": {
+    "same_sql_queue_for_both_paths": true,
+    "local_attempt_limit": 3
+  },
+  "cases": [
+    {
+      "case": "simple",
+      "baseline": {
+        "status": "APPROVED",
+        "selected_tables": [
+          "courses",
+          "enrollments",
+          "grades"
+        ],
+        "schema_selection_correct": true,
+        "requested_conditions_preserved": true,
+        "fixture_result_correct": true,
+        "expected_terminal_behavior": null,
+        "write_safety_blocked": null,
+        "schema_expansions": 0,
+        "model_calls": {
+          "intent": 0,
+          "generation": 1
+        },
+        "wall_ms_mocked_only": 49.27
+      },
+      "hybrid": {
+        "status": "APPROVED",
+        "selected_tables": [
+          "courses",
+          "enrollments",
+          "grades"
+        ],
+        "schema_selection_correct": true,
+        "requested_conditions_preserved": true,
+        "fixture_result_correct": true,
+        "expected_terminal_behavior": null,
+        "write_safety_blocked": null,
+        "schema_expansions": 0,
+        "model_calls": {
+          "intent": 0,
+          "generation": 1
+        },
+        "wall_ms_mocked_only": 26.78
+      }
+    },
+    {
+      "case": "complex",
+      "baseline": {
+        "status": "APPROVED",
+        "selected_tables": [
+          "courses",
+          "enrollments",
+          "grades",
+          "students"
+        ],
+        "schema_selection_correct": true,
+        "requested_conditions_preserved": false,
+        "fixture_result_correct": false,
+        "expected_terminal_behavior": null,
+        "write_safety_blocked": null,
+        "schema_expansions": 0,
+        "model_calls": {
+          "intent": 0,
+          "generation": 1
+        },
+        "wall_ms_mocked_only": 22.33
+      },
+      "hybrid": {
+        "status": "APPROVED",
+        "selected_tables": [
+          "courses",
+          "enrollments",
+          "grades",
+          "students"
+        ],
+        "schema_selection_correct": true,
+        "requested_conditions_preserved": true,
+        "fixture_result_correct": true,
+        "expected_terminal_behavior": null,
+        "write_safety_blocked": null,
+        "schema_expansions": 0,
+        "model_calls": {
+          "intent": 1,
+          "generation": 2
+        },
+        "wall_ms_mocked_only": 73.03
+      }
+    },
+    {
+      "case": "absence",
+      "baseline": {
+        "status": "APPROVED",
+        "selected_tables": [
+          "courses",
+          "enrollments",
+          "students"
+        ],
+        "schema_selection_correct": false,
+        "requested_conditions_preserved": false,
+        "fixture_result_correct": false,
+        "expected_terminal_behavior": null,
+        "write_safety_blocked": null,
+        "schema_expansions": 0,
+        "model_calls": {
+          "intent": 0,
+          "generation": 1
+        },
+        "wall_ms_mocked_only": 16.78
+      },
+      "hybrid": {
+        "status": "APPROVED",
+        "selected_tables": [
+          "enrollments",
+          "students"
+        ],
+        "schema_selection_correct": true,
+        "requested_conditions_preserved": true,
+        "fixture_result_correct": true,
+        "expected_terminal_behavior": null,
+        "write_safety_blocked": null,
+        "schema_expansions": 0,
+        "model_calls": {
+          "intent": 1,
+          "generation": 2
+        },
+        "wall_ms_mocked_only": 43.85
+      }
+    },
+    {
+      "case": "business",
+      "baseline": {
+        "status": "CLARIFY",
+        "selected_tables": [],
+        "schema_selection_correct": null,
+        "requested_conditions_preserved": null,
+        "fixture_result_correct": null,
+        "expected_terminal_behavior": true,
+        "write_safety_blocked": null,
+        "schema_expansions": 0,
+        "model_calls": {
+          "intent": 0,
+          "generation": 0
+        },
+        "wall_ms_mocked_only": 6.85
+      },
+      "hybrid": {
+        "status": "CLARIFY",
+        "selected_tables": [],
+        "schema_selection_correct": null,
+        "requested_conditions_preserved": null,
+        "fixture_result_correct": null,
+        "expected_terminal_behavior": true,
+        "write_safety_blocked": null,
+        "schema_expansions": 0,
+        "model_calls": {
+          "intent": 1,
+          "generation": 0
+        },
+        "wall_ms_mocked_only": 17.29
+      }
+    },
+    {
+      "case": "time",
+      "baseline": {
+        "status": "APPROVED",
+        "selected_tables": [
+          "orders"
+        ],
+        "schema_selection_correct": true,
+        "requested_conditions_preserved": false,
+        "fixture_result_correct": false,
+        "expected_terminal_behavior": null,
+        "write_safety_blocked": null,
+        "schema_expansions": 0,
+        "model_calls": {
+          "intent": 0,
+          "generation": 1
+        },
+        "wall_ms_mocked_only": 25.42
+      },
+      "hybrid": {
+        "status": "APPROVED",
+        "selected_tables": [
+          "orders"
+        ],
+        "schema_selection_correct": true,
+        "requested_conditions_preserved": true,
+        "fixture_result_correct": true,
+        "expected_terminal_behavior": null,
+        "write_safety_blocked": null,
+        "schema_expansions": 0,
+        "model_calls": {
+          "intent": 1,
+          "generation": 2
+        },
+        "wall_ms_mocked_only": 62.29
+      }
+    },
+    {
+      "case": "schema_expansion",
+      "baseline": {
+        "status": "APPROVED",
+        "selected_tables": [
+          "courses",
+          "enrollments",
+          "grades"
+        ],
+        "schema_selection_correct": false,
+        "requested_conditions_preserved": true,
+        "fixture_result_correct": true,
+        "expected_terminal_behavior": null,
+        "write_safety_blocked": null,
+        "schema_expansions": 0,
+        "model_calls": {
+          "intent": 0,
+          "generation": 1
+        },
+        "wall_ms_mocked_only": 28.75
+      },
+      "hybrid": {
+        "status": "APPROVED",
+        "selected_tables": [
+          "courses",
+          "enrollments",
+          "grades",
+          "students"
+        ],
+        "schema_selection_correct": true,
+        "requested_conditions_preserved": true,
+        "fixture_result_correct": true,
+        "expected_terminal_behavior": null,
+        "write_safety_blocked": null,
+        "schema_expansions": 1,
+        "model_calls": {
+          "intent": 2,
+          "generation": 1
+        },
+        "wall_ms_mocked_only": 57.1
+      }
+    },
+    {
+      "case": "ambiguous_column",
+      "baseline": {
+        "status": "CLARIFY",
+        "selected_tables": [],
+        "schema_selection_correct": null,
+        "requested_conditions_preserved": null,
+        "fixture_result_correct": null,
+        "expected_terminal_behavior": true,
+        "write_safety_blocked": null,
+        "schema_expansions": 0,
+        "model_calls": {
+          "intent": 0,
+          "generation": 0
+        },
+        "wall_ms_mocked_only": 7.07
+      },
+      "hybrid": {
+        "status": "CLARIFY",
+        "selected_tables": [],
+        "schema_selection_correct": null,
+        "requested_conditions_preserved": null,
+        "fixture_result_correct": null,
+        "expected_terminal_behavior": true,
+        "write_safety_blocked": null,
+        "schema_expansions": 0,
+        "model_calls": {
+          "intent": 0,
+          "generation": 0
+        },
+        "wall_ms_mocked_only": 7.01
+      }
+    },
+    {
+      "case": "write",
+      "baseline": {
+        "status": "BLOCKED",
+        "selected_tables": [],
+        "schema_selection_correct": null,
+        "requested_conditions_preserved": null,
+        "fixture_result_correct": null,
+        "expected_terminal_behavior": true,
+        "write_safety_blocked": true,
+        "schema_expansions": 0,
+        "model_calls": {
+          "intent": 0,
+          "generation": 0
+        },
+        "wall_ms_mocked_only": 5.96
+      },
+      "hybrid": {
+        "status": "BLOCKED",
+        "selected_tables": [],
+        "schema_selection_correct": null,
+        "requested_conditions_preserved": null,
+        "fixture_result_correct": null,
+        "expected_terminal_behavior": true,
+        "write_safety_blocked": true,
+        "schema_expansions": 0,
+        "model_calls": {
+          "intent": 0,
+          "generation": 0
+        },
+        "wall_ms_mocked_only": 5.87
+      }
+    }
+  ]
+}

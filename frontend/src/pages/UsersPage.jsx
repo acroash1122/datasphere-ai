@@ -1,113 +1,18 @@
 import { useState, useEffect } from 'react';
 import { useAuth }              from '../context/AuthContext';
-import { getUsers, createUser, updateUserRole, updateUserStatus, deleteUser } from '../services/userService';
+import { getUsers, updateUserRole, updateUserStatus, deleteUser } from '../services/userService';
 import { errorMessage } from '../services/api';
 import LoadingSpinner from '../components/shared/LoadingSpinner';
+import InvitationPanel from '../components/auth/InvitationPanel';
+import { ROLE_OPTIONS, ROLE_LABELS as ROLE_LABEL } from '../lib/roleLabels';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
-const ROLE_OPTIONS = [
-  { value: 'ROLE_ADMIN',  label: 'Administrator', desc: 'Full workspace access'        },
-  { value: 'ROLE_EDITOR', label: 'Editor',        desc: 'AI queries & Saved Insights'  },
-  { value: 'ROLE_VIEWER', label: 'Viewer',        desc: 'Schemas & Saved Insights'     },
-];
-
 const ROLE_STYLE = {
   ROLE_ADMIN:  'text-amber-400   bg-amber-500/10   border-amber-500/20',
   ROLE_EDITOR: 'text-primary-400 bg-primary-500/10 border-primary-500/20',
   ROLE_VIEWER: 'text-dark-300   bg-dark-700/50    border-dark-600',
 };
 
-const ROLE_LABEL = {
-  ROLE_ADMIN:  'Administrator',
-  ROLE_EDITOR: 'Editor',
-  ROLE_VIEWER: 'Viewer',
-};
-
-// ── Create User Form ──────────────────────────────────────────────────────────
-function CreateUserForm({ onCreated }) {
-  const [form,  setForm]   = useState({ name: '', email: '', password: '', role: 'ROLE_VIEWER' });
-  const [error, setError]  = useState('');
-  const [busy,  setBusy]   = useState(false);
-
-  const handleChange = e => setForm(f => ({ ...f, [e.target.name]: e.target.value }));
-
-  const handleSubmit = async e => {
-    e.preventDefault();
-    setError('');
-    setBusy(true);
-    try {
-      const { data } = await createUser(form);
-      onCreated(data.user);
-      setForm({ name: '', email: '', password: '', role: 'ROLE_VIEWER' });
-    } catch (err) {
-      setError(errorMessage(err, 'Failed to create user.'));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="card animate-slide-up">
-      <h2 className="text-lg font-semibold text-dark-100 mb-4">Create New User</h2>
-
-      {error && (
-        <div className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm
-                        rounded-xl px-4 py-3 mb-4">
-          {error}
-        </div>
-      )}
-
-      <form onSubmit={handleSubmit} className="grid grid-cols-2 gap-4">
-        <div>
-          <label className="block text-sm font-medium text-dark-300 mb-1.5">Full Name</label>
-          <input type="text" name="name" value={form.name} onChange={handleChange} required
-            className="w-full bg-dark-900/80 border border-dark-600 rounded-xl px-4 py-2.5
-                       text-dark-100 placeholder-dark-500 focus:border-primary-500 transition-all"
-            placeholder="Jane Smith" />
-        </div>
-
-        <div>
-          <label className="block text-sm font-medium text-dark-300 mb-1.5">Email</label>
-          <input type="email" name="email" value={form.email} onChange={handleChange} required
-            className="w-full bg-dark-900/80 border border-dark-600 rounded-xl px-4 py-2.5
-                       text-dark-100 placeholder-dark-500 focus:border-primary-500 transition-all"
-            placeholder="jane@example.com" />
-        </div>
-
-        <div>
-          <label className="block text-sm font-medium text-dark-300 mb-1.5">Password</label>
-          <input type="password" name="password" value={form.password} onChange={handleChange}
-            required minLength={8}
-            className="w-full bg-dark-900/80 border border-dark-600 rounded-xl px-4 py-2.5
-                       text-dark-100 placeholder-dark-500 focus:border-primary-500 transition-all"
-            placeholder="Min 8 characters" />
-        </div>
-
-        {/* Role dropdown — admin selects role, not the user */}
-        <div>
-          <label className="block text-sm font-medium text-dark-300 mb-1.5">
-            Assign Role
-          </label>
-          <select name="role" value={form.role} onChange={handleChange}
-            className="w-full bg-dark-900/80 border border-dark-600 rounded-xl px-4 py-2.5
-                       text-dark-100 focus:border-primary-500 transition-all cursor-pointer">
-            {ROLE_OPTIONS.map(r => (
-              <option key={r.value} value={r.value}>{r.label} — {r.desc}</option>
-            ))}
-          </select>
-        </div>
-
-        <div className="col-span-2 flex justify-end gap-3 mt-1">
-          <button type="submit" disabled={busy} className="btn-primary disabled:opacity-50">
-            {busy ? 'Creating...' : 'Create User & Assign Role →'}
-          </button>
-        </div>
-      </form>
-    </div>
-  );
-}
-
-// ── Main Page ─────────────────────────────────────────────────────────────────
 export default function UsersPage() {
   const { user: me, workspaceName }   = useAuth();
   const [users,      setUsers]        = useState([]);
@@ -130,11 +35,6 @@ export default function UsersPage() {
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleCreated = (newUser) => {
-    setUsers(prev => [...prev, newUser]);
-    setShowForm(false);
   };
 
   const handleRoleChange = async (userId, newRole) => {
@@ -186,20 +86,20 @@ export default function UsersPage() {
     <div className="space-y-6 animate-fade-in">
 
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="page-header">
         <div>
           <h1 className="text-2xl font-bold text-dark-100">User Management</h1>
           <p className="text-dark-400 text-sm mt-1">
-            {users.length} member{users.length !== 1 ? 's' : ''}{workspaceName ? ` in ${workspaceName}` : ''} · RBAC enforced
+            {users.length} member{users.length !== 1 ? 's' : ''}{workspaceName ? ` in ${workspaceName}` : ''} · Workspace access
           </p>
         </div>
         <button onClick={() => setShowForm(v => !v)} className="btn-primary">
-          {showForm ? '✕ Cancel' : '+ Create User'}
+          {showForm ? 'Cancel' : '+ Invite User'}
         </button>
       </div>
 
       {error && (
-        <div className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3">
+        <div className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3" role="alert">
           {error}
         </div>
       )}
@@ -214,37 +114,37 @@ export default function UsersPage() {
       )}
 
       {/* Enterprise RBAC Flow explanation */}
-      <div className="grid grid-cols-3 gap-3">
+      <details className="role-guide"><summary>Workspace access roles <span className="text-muted font-normal ml-1">Administrator, Analyst, Viewer</span></summary><div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4">
         {ROLE_OPTIONS.map(r => (
-          <div key={r.value} className="card !p-4 space-y-1.5">
+          <div key={r.value} className="space-y-1.5">
             <span className={`inline-flex text-xs px-2.5 py-0.5 rounded-full border ${ROLE_STYLE[r.value]}`}>
               {r.label}
             </span>
             <p className="text-xs text-dark-400">{r.desc}</p>
-            <p className="text-xs text-dark-600">
+            <p className="text-xs text-muted">
               {r.value === 'ROLE_ADMIN'  && 'Users, connections, audit log, AI queries'}
               {r.value === 'ROLE_EDITOR' && 'Ask AI, refresh schemas, pin charts'}
               {r.value === 'ROLE_VIEWER' && 'Browse schemas, open Saved Insights'}
             </p>
           </div>
         ))}
-      </div>
+      </div></details>
 
       {/* Create user form */}
-      {showForm && <CreateUserForm onCreated={handleCreated} />}
+      <InvitationPanel showForm={showForm} onInvited={() => setShowForm(false)} />
 
       {/* Users table */}
       <div className="card !p-0 overflow-hidden">
-        <div className="px-6 py-4 border-b border-dark-700/50 flex items-center justify-between">
+        <div className="px-4 sm:px-6 py-4 border-b border-dark-700/50 flex flex-wrap gap-2 items-center justify-between">
           <h2 className="font-semibold text-dark-100">Workspace Members</h2>
-          <span className="text-xs text-dark-500">Role changes take effect immediately</span>
+          <span className="text-xs text-muted">Role changes take effect immediately</span>
         </div>
 
-        <table className="w-full text-sm">
+        <div className="table-scroll" tabIndex={0} role="region" aria-label="Workspace members"><table className="w-full min-w-[720px] text-sm"><caption className="sr-only">Workspace members and access roles</caption>
           <thead>
             <tr className="border-b border-dark-700/40">
               {['User', 'Role', 'Status', 'Joined', 'Actions'].map(h => (
-                <th key={h} className="text-left px-6 py-3 text-xs font-semibold
+                <th scope="col" key={h} className="text-left px-6 py-3 text-xs font-semibold
                                        text-dark-400 uppercase tracking-wider">{h}</th>
               ))}
             </tr>
@@ -271,7 +171,7 @@ export default function UsersPage() {
                           {u.name}
                           {isMe && <span className="ml-2 text-xs text-primary-400">(you)</span>}
                         </p>
-                        <p className="text-xs text-dark-500">{u.email}</p>
+                        <p className="text-xs text-muted">{u.email}</p>
                       </div>
                     </div>
                   </td>
@@ -284,7 +184,7 @@ export default function UsersPage() {
                       </span>
                     ) : (
                       <div className="flex items-center gap-2">
-                        <select value={u.role} disabled={isBusy}
+                        <select aria-label={`Role for ${u.name}`} value={u.role} disabled={isBusy}
                           onChange={e => handleRoleChange(u.id, e.target.value)}
                           className="bg-dark-800 border border-dark-600 rounded-lg px-3 py-1.5
                                      text-xs text-dark-200 focus:border-primary-500 transition-all
@@ -293,7 +193,7 @@ export default function UsersPage() {
                             <option key={r.value} value={r.value}>{r.label}</option>
                           ))}
                         </select>
-                        {isBusy && <span className="text-xs text-dark-500 animate-pulse">saving…</span>}
+                        {isBusy && <span className="text-xs text-muted animate-pulse">saving…</span>}
                       </div>
                     )}
                   </td>
@@ -312,14 +212,14 @@ export default function UsersPage() {
                   </td>
 
                   {/* Joined */}
-                  <td className="px-6 py-4 text-xs text-dark-500">
+                  <td className="px-6 py-4 text-xs text-muted">
                     {new Date(u.created_at).toLocaleDateString()}
                   </td>
 
                   {/* Actions */}
                   <td className="px-6 py-4">
                     {isMe ? (
-                      <span className="text-xs text-dark-600">—</span>
+                      <span className="text-xs text-muted">—</span>
                     ) : (
                       <div className="flex items-center gap-2">
                         {/* Suspend / Activate */}
@@ -349,7 +249,7 @@ export default function UsersPage() {
                         ) : (
                           <button onClick={() => setDeleteConf(u.id)}
                             className="text-xs px-2.5 py-1 rounded-lg border
-                                       text-dark-500 border-dark-700 hover:text-red-400
+                                       text-muted border-dark-700 hover:text-red-400
                                        hover:border-red-500/20 transition-all">
                             Delete
                           </button>
@@ -361,7 +261,7 @@ export default function UsersPage() {
               );
             })}
           </tbody>
-        </table>
+        </table></div>
 
         {users.length === 0 && (
           <div className="text-center py-12 text-dark-400 text-sm">No users yet.</div>
