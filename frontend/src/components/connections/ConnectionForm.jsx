@@ -12,7 +12,7 @@ import { isCloudHost } from './cloudHosts';
 // onSubmit(body) must return a promise; errors are shown by the parent.
 
 const EMPTY = {
-  connection_name: '', host: 'localhost', port: '5432',
+  db_type: 'postgresql', connection_name: '', host: 'localhost', port: '5432',
   database_name: '', db_username: '', db_password: '', ssl: false,
 };
 
@@ -31,6 +31,7 @@ function Field({ id, label, className = '', children }) {
 export default function ConnectionForm({ initial = null, saving = false, onSubmit, onCancel, submitLabel, descriptionId }) {
   const isEdit = !!initial;
   const [form, setForm] = useState(() => (initial ? {
+    db_type:         initial.db_type ?? 'postgresql',
     connection_name: initial.connection_name || '',
     host:            initial.host || '',
     port:            String(initial.port ?? '5432'),
@@ -46,7 +47,12 @@ export default function ConnectionForm({ initial = null, saving = false, onSubmi
     const { name, value } = e.target;
     setForm(f => {
       const next = { ...f, [name]: value };
-      if (name === 'host' && !sslTouched) next.ssl = isCloudHost(value);
+      if (name === 'db_type') {
+        next.port = value === 'mongodb' ? '27017' : '5432';
+      }
+      if (!sslTouched && (name === 'host' || name === 'db_type')) {
+        next.ssl = next.db_type === 'postgresql' && isCloudHost(next.host);
+      }
       return next;
     });
   };
@@ -66,6 +72,7 @@ export default function ConnectionForm({ initial = null, saving = false, onSubmi
       db_username:     form.db_username.trim(),
       ssl:             form.ssl,
     };
+    if (!isEdit && form.db_type === 'mongodb') body.db_type = form.db_type;
     if (!isEdit || form.db_password) body.db_password = form.db_password;
     onSubmit(body);
   };
@@ -74,6 +81,16 @@ export default function ConnectionForm({ initial = null, saving = false, onSubmi
 
   return (
     <form onSubmit={handleSubmit} aria-describedby={descriptionId} className="grid grid-cols-1 sm:grid-cols-2 gap-4" data-testid="connection-form">
+      {!isEdit && (
+        <Field id={id('db_type')} label="Database Type" className="col-span-1 sm:col-span-2">
+          <select id={id('db_type')} name="db_type" value={form.db_type}
+                  onChange={handleChange} className={inputCls}>
+            <option value="postgresql">PostgreSQL</option>
+            <option value="mongodb">MongoDB</option>
+          </select>
+        </Field>
+      )}
+
       <Field id={id('connection_name')} label="Connection Name" className="col-span-1 sm:col-span-2">
         <input id={id('connection_name')} type="text" name="connection_name" value={form.connection_name}
                onChange={handleChange} required maxLength={255} className={inputCls}

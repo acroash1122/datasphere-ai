@@ -366,9 +366,12 @@ export default function ChatPage() {
           {connError}
         </div>
       )}
-      {activeConnection?.privilege_warning && (
+      {(activeConnection?.db_type === 'mongodb' || activeConnection?.privilege_warning) && (
         <div className="bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs rounded-xl px-4 py-2 mb-4">
-          <Icon name="warning" size={14} className="inline mr-1" />This connection's user can modify data. Queries still run in a read-only transaction.
+          <Icon name="warning" size={14} className="inline mr-1" />
+          {activeConnection?.db_type === 'mongodb'
+            ? 'MongoDB account permissions are unverified. Use a read-only account.'
+            : "This connection's user can modify data. Queries still run in a read-only transaction."}
         </div>
       )}
 
@@ -414,7 +417,7 @@ export default function ChatPage() {
                   response={msg.response}
                   initialChart={msg.chartConfig}
                   onChartChange={chart => updateChart(msg.turnId, chart)}
-                  onPin={canPin ? handlePin : undefined}
+                  onPin={canPin && activeConnection?.db_type !== 'mongodb' ? handlePin : undefined}
                   onRefreshSchema={canRefresh ? handleRefreshSchema(msg.connectionId) : undefined}
                 />
               </div>

@@ -9,6 +9,8 @@ const { hasPermission }    = require('../config/permissions');
 const { mapExecError, auditDetail } = require('../utils/execErrors');
 const { isUuid }           = require('../utils/uuid');
 const historyService      = require('../services/conversation.service');
+const { decrypt } = require('../services/encryption.service');
+const { countMongoDocuments } = require('../services/mongoConnection');
 
 // Ask + rerun (plan Phase 4 / 5, API_CONTRACT.md §3).
 //
@@ -191,9 +193,7 @@ exports.ask = async (req, res) => {
     const traceId  = history?.turn.trace_id || audit.newTraceId();
     const base     = { traceId, workspaceId: req.user.workspaceId, userId: req.user.id, connectionId: conn.id };
 
-    // The current generator/executor is PostgreSQL-specific. Future engines
-    // dispatch here; history never interprets a MongoDB query as SQL.
-    if (conn.db_type !== 'postgresql') {
+    if (conn.db_type !== 'postgresql' && conn.db_type !== 'mongodb') {
       return reply(422, { status: 'ERROR', trace_id: traceId, question,
         message: 'Query execution for this database type is not available yet.' });
     }
@@ -205,7 +205,7 @@ exports.ask = async (req, res) => {
     }
     schemaHash = cache.schema_hash;
     // Never send DataSphere's own system schema to the AI, never query it
-    if (await isSystemConnection(conn.id, cache)) {
+    if (conn.db_type === 'postgresql' && await isSystemConnection(conn.id, cache)) {
       return reply(400, { error: SYSTEM_DB_MESSAGE });
     }
 
@@ -215,6 +215,69 @@ exports.ask = async (req, res) => {
     if (!questionEvent) {
       const error = 'Could not record the audit trail for this question, so it was not processed.';
       return reply(503, { error, message: error, trace_id: traceId, status: 'ERROR' });
+    }
+
+    if (conn.db_type === 'mongodb') {
+      const match = /^how many\s+(.+?)\s+are\s+(there|completed|pending|shipped|cancelled)\??$/i.exec(question.trim());
+      const requestedStatus = match?.[2].toLowerCase();
+      const statusFilter = requestedStatus === 'there' ? undefined : requestedStatus;
+      const collection = match && cache.schema_json?.collections?.find(
+        ({ name }) => name === match[1].trim(),
+      );
+
+      if (!collection) {
+        return reply(200, {
+          status: 'CLARIFY', trace_id: traceId, question,
+          message: 'Try “How many <collection name> are there?” with a collection shown in View schema.',
+        });
+      }
+
+      const current = await DatabaseConnection.findOne({
+        where: { id: conn.id, workspace_id: req.user.workspaceId, deleted_at: null },
+      });
+      if (!current || !sameSettings(conn, current)) {
+        return reply(409, {
+          status: 'ERROR', trace_id: traceId, question,
+          message: MESSAGES.CONNECTION_CHANGED,
+        });
+      }
+
+      const started = Date.now();
+      let count;
+      try {
+        count = await countMongoDocuments({
+          host: current.host,
+          port: current.port,
+          database_name: current.database_name,
+          db_username: current.db_username,
+          password: decrypt(current.encrypted_password),
+          ssl: current.ssl,
+        }, collection.name, statusFilter);
+      } catch {
+        const message = 'Could not count MongoDB documents. Check the connection and refresh its schema.';
+        await audit.record({
+          ...base, eventType: 'EXEC_FAILED', severity: 'ERROR',
+          payload: { message, operation: 'countDocuments', collection: collection.name },
+        });
+        return reply(200, { status: 'EXEC_FAILED', trace_id: traceId, question, message });
+      }
+
+      const durationMs = Date.now() - started;
+      await audit.record({
+        ...base, eventType: 'EXECUTED', latencyMs: durationMs,
+        payload: { operation: 'countDocuments', collection: collection.name, filter: statusFilter ? { status: statusFilter } : {}, row_count: 1 },
+      });
+      return reply(200, {
+        status: 'EXECUTED', trace_id: traceId, question,
+        message: 'Count: ' + count + '.',
+        result: {
+          columns: [{ name: 'count', kind: 'number' }],
+          rows: [[count]],
+          rowCount: 1,
+          truncated: false,
+          durationMs,
+        },
+      });
     }
 
     // 2. AI pipeline (180 s default timeout, x-service-key + X-Trace-Id). A network

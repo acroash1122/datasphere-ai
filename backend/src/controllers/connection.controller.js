@@ -7,6 +7,7 @@ const {
   testConnection, isSystemDatabase, isSystemSchema, connectionFailureMessage, SYSTEM_DB_MESSAGE,
 } = require('../services/connectionTester');
 const { extractSchema, computeSchemaHash, saveSchema } = require('../services/schemaExtractor');
+const { inspectMongoConnection } = require('../services/mongoConnection');
 const { evictPool }        = require('../services/poolRegistry');
 const { sequelize, DatabaseConnection, SchemaCache } = require('../models');
 const logger               = require('../config/logger');
@@ -90,40 +91,60 @@ exports.createConnection = async (req, res) => {
   if (!errors.isEmpty()) {
     return res.status(422).json({ error: errors.array()[0].msg });
   }
+
   try {
     const { connection_name, host, port, database_name, db_username, db_password } = req.body;
-    const ssl    = resolveSsl(host, req.body.ssl);
-    const config = buildPgConfig({ host, port, database_name, db_username, password: db_password, ssl });
-
-    // 1. Test the connection (config object, no URI), check write privileges,
-    //    refuse the system DB / disallowed hosts / (optionally) superusers
-    const tested = await testAndVet(res, config);
-    if (!tested) return undefined;
-    const { privilegeWarning } = tested;
-
-    // 2. Extract the schema before saving anything
-    let schema;
-    try {
-      schema = await extractSchema(config);
-    } catch (err) {
-      logConnectError('Schema extraction failed', config, err);
-      return res.status(400).json({ error: SCHEMA_READ_FAILED });
+    const dbType = req.body.db_type ?? 'postgresql';
+    if (dbType !== 'postgresql' && dbType !== 'mongodb') {
+      return res.status(422).json({ error: 'Choose PostgreSQL or MongoDB.' });
     }
 
-    // 3. Save the connection (password encrypted, no URI) + schema cache together
+    const ssl = resolveSsl(host, req.body.ssl);
+    let schema;
+    // Collection discovery does not verify that a MongoDB account is read-only.
+    let privilegeWarning = true;
+
+    if (dbType === 'mongodb') {
+      try {
+        schema = await inspectMongoConnection({
+          host, port, database_name, db_username, password: db_password, ssl,
+        });
+      } catch {
+        return res.status(400).json({
+          error: 'Could not connect to MongoDB or list collections. Check the connection settings.',
+        });
+      }
+    } else {
+      const config = buildPgConfig({
+        host, port, database_name, db_username, password: db_password, ssl,
+      });
+      const tested = await testAndVet(res, config);
+      if (!tested) return undefined;
+      privilegeWarning = tested.privilegeWarning;
+
+      try {
+        schema = await extractSchema(config);
+      } catch (err) {
+        logConnectError('Schema extraction failed', config, err);
+        return res.status(400).json({ error: SCHEMA_READ_FAILED });
+      }
+    }
+
+    const schemaCount = (schema.collections ?? schema.tables).length;
     const conn = await sequelize.transaction(async (transaction) => {
       const created = await DatabaseConnection.create({
-        workspace_id:       req.user.workspaceId,
-        created_by:         req.user.id,
+        workspace_id: req.user.workspaceId,
+        created_by: req.user.id,
         connection_name,
+        db_type: dbType,
         host,
-        port:               parseInt(port, 10),
+        port: parseInt(port, 10),
         database_name,
         db_username,
         encrypted_password: encrypt(db_password),
         ssl,
-        privilege_warning:  privilegeWarning,
-        status:             'CONNECTED',
+        privilege_warning: privilegeWarning,
+        status: 'CONNECTED',
       }, { transaction });
       const saved = await saveSchema(created.id, schema, { transaction });
       created.last_synced_at = saved.last_synced_at;
@@ -131,15 +152,20 @@ exports.createConnection = async (req, res) => {
     });
 
     await connectionEvent(req, conn, 'CONNECTION_CREATED', {
-      host: conn.host, port: conn.port, database_name: conn.database_name, db_username: conn.db_username,
-      ssl: conn.ssl, privilege_warning: privilegeWarning, schema_table_count: schema.tables.length,
+      host: conn.host,
+      port: conn.port,
+      database_name: conn.database_name,
+      db_username: conn.db_username,
+      ssl: conn.ssl,
+      privilege_warning: privilegeWarning,
+      schema_table_count: schemaCount,
     });
 
     return res.status(201).json({
-      message:            'Database connected and schema extracted successfully.',
-      connection:         formatConnection(conn),
-      schema_table_count: schema.tables.length,
-      privilege_warning:  privilegeWarning,
+      message: 'Database connected and schema extracted successfully.',
+      connection: formatConnection(conn),
+      schema_table_count: schemaCount,
+      privilege_warning: privilegeWarning,
     });
   } catch (err) {
     logger.error('Create connection error', { error: err.message });
@@ -272,6 +298,43 @@ exports.getSchema = async (req, res) => {
 exports.refreshSchema = async (req, res) => {
   try {
     const conn = req.dbConnection;
+
+    if (conn.db_type === 'mongodb') {
+      let schema;
+      try {
+        schema = await inspectMongoConnection({
+          host: conn.host,
+          port: conn.port,
+          database_name: conn.database_name,
+          db_username: conn.db_username,
+          password: decrypt(conn.encrypted_password),
+          ssl: conn.ssl,
+        });
+      } catch {
+        await conn.update({ status: 'ERROR' });
+        return res.status(400).json({ error: 'Could not refresh MongoDB collections. Check the connection settings.' });
+      }
+
+      const previous = await SchemaCache.findOne({
+        where: { connection_id: conn.id },
+        attributes: ['schema_hash'],
+      });
+      const saved = await saveSchema(conn.id, schema);
+      const changed = previous?.schema_hash !== saved.schema_hash;
+      const count = schema.collections.length;
+
+      if (conn.status !== 'CONNECTED') await conn.update({ status: 'CONNECTED' });
+      await connectionEvent(req, conn, 'SCHEMA_REFRESHED', {
+        changed, schema_table_count: count, schema_hash: saved.schema_hash,
+      });
+
+      return res.status(200).json({
+        changed,
+        message: changed ? 'Collections updated.' : 'No changes',
+        last_synced_at: saved.last_synced_at,
+        schema_table_count: count,
+      });
+    }
 
     const config = decryptConfig(conn);
     let schema;

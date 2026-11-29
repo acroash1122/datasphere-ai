@@ -96,6 +96,43 @@ export default function SchemaPage() {
   );
   if (!schema) return <div className="card text-center py-16"><p className="text-dark-400">Schema not found.</p></div>;
 
+  if (Array.isArray(schema.collections)) {
+    const count = schema.collections.length;
+
+    return (
+      <div className="space-y-6 animate-fade-in">
+        <div className="page-header">
+          <div>
+            <h1 className="text-2xl font-bold text-dark-100">
+              {connection?.connection_name ?? 'MongoDB Schema'}
+            </h1>
+            <p className="text-dark-400 text-sm mt-1">
+              {count} {count === 1 ? 'collection' : 'collections'} · last synced {timeAgo(lastSynced)}
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <Link to="/connections" className="btn-secondary">← Back</Link>
+            {canRefresh && (
+              <button type="button" onClick={handleRefresh} disabled={refreshing} className="btn-secondary disabled:opacity-50">
+                {refreshing ? 'Refreshing...' : 'Refresh schema'}
+              </button>
+            )}
+          </div>
+        </div>
+        <Toast toast={toast} onClose={closeToast} />
+        {count === 0 ? (
+          <p className="card text-dark-400">No collections were found in this database.</p>
+        ) : (
+          <ul className="space-y-3">
+            {schema.collections.map(({ name }) => (
+              <li key={name} className="card font-mono text-dark-100 break-all">{name}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+    );
+  }
+
   const tableCount = schema.tables?.length || 0;
 
   return (
