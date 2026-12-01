@@ -84,7 +84,17 @@ function compileMongoPlan(plan, schema) {
       value: { $sum: operation === 'count' ? 1 : `$${measure}` },
     },
   });
-  if (group != null) pipeline.push({ $sort: { _id: 1 } }, { $limit: 101 });
+  const { sort, limit } = plan;
+  if (sort != null && (group == null || !['asc', 'desc'].includes(sort))) {
+    throw new Error('Ranking requires a group and an asc or desc sort.');
+  }
+  if (limit != null && (sort == null || !Number.isInteger(limit) || limit < 1 || limit > 100)) {
+    throw new Error('A ranked limit must be an integer from 1 to 100.');
+  }
+  if (group != null) {
+    const order = sort == null ? { _id: 1 } : { value: sort === 'desc' ? -1 : 1, _id: 1 };
+    pipeline.push({ $sort: order }, { $limit: limit ?? 101 });
+  }
   return { collection: collection.name, pipeline };
 }
 

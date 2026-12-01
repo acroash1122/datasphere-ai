@@ -23,3 +23,5 @@ class MongoQueryPlan(BaseModel):
     group_by: FieldName | None = None
     time_bucket: Literal["month"] | None = None
     filters: list[MongoFilter] = Field(default_factory=list, max_length=5)
+    sort: Literal["asc", "desc"] | None = None
+    limit: int | None = Field(default=None, ge=1, le=100)

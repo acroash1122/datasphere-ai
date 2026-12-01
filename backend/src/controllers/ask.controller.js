@@ -222,6 +222,41 @@ function parseGroupedMonthlyMongoCount(question) {
   };
 }
 
+function parseMonthlyRegionSalesRanking(question) {
+  const match = /^(?:show\s+)?(?:the\s+)?(top|bottom)\s+(\d+)\s+regions\s+by\s+total\s+sales\s+from\s+(completed|pending|shipped|cancelled)\s+orders\s+in\s+([a-z]+)\s+(\d{4})(?:,\s*(highest|lowest)\s+sales\s+first)?[.!?]?$/i
+    .exec(question.trim());
+  if (!match) return null;
+
+  const [, rank, size, status, monthName, year, explicitOrder] = match;
+  const limit = Number(size);
+  const highestFirst = rank.toLowerCase() === 'top';
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) return null;
+  if (explicitOrder && explicitOrder.toLowerCase() !== (highestFirst ? 'highest' : 'lowest')) {
+    return null;
+  }
+
+  const months = ['january', 'february', 'march', 'april', 'may', 'june',
+    'july', 'august', 'september', 'october', 'november', 'december'];
+  const month = months.indexOf(monthName.toLowerCase());
+  if (month < 0 || Number(year) < 1000 || Number(year) > 9998) return null;
+  const boundary = offset => new Date(Date.UTC(Number(year), month + offset, 1))
+    .toISOString().slice(0, 10);
+
+  return {
+    collection: 'orders',
+    operation: 'sum',
+    measure_field: 'total',
+    group_by: 'region',
+    sort: highestFirst ? 'desc' : 'asc',
+    limit,
+    filters: [
+      { field: 'status', operator: 'eq', value: status.toLowerCase() },
+      { field: 'order_date', operator: 'gte', value: boundary(0) },
+      { field: 'order_date', operator: 'lt', value: boundary(1) },
+    ],
+  };
+}
+
 exports.ask = async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
@@ -288,7 +323,8 @@ exports.ask = async (req, res) => {
 
       if (!collection && !salesByRegion && collections.length) {
         try {
-          plan = parseGroupedMonthlyMongoCount(question)
+          plan = parseMonthlyRegionSalesRanking(question)
+            ?? parseGroupedMonthlyMongoCount(question)
             ?? parseMonthlyMongoCount(question)
             ?? await aiPipeline.planMongoQuery(question, collections, traceId);
         } catch {
