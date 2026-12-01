@@ -20,4 +20,5 @@ class MongoQueryPlan(BaseModel):
     operation: Literal["count", "sum"]
     measure_field: FieldName | None = None
     group_by: FieldName | None = None
+    time_bucket: Literal["month"] | None = None
     filters: list[MongoFilter] = Field(default_factory=list, max_length=5)

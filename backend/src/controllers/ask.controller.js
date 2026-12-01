@@ -292,7 +292,10 @@ exports.ask = async (req, res) => {
         if (compiled) {
           const groups = await runMongoAggregation(config, compiled);
           rows = plan.group_by
-            ? groups.map(({ _id, value }) => [_id == null ? null : String(_id), value])
+            ? groups.map(({ _id, value }) => [
+                _id == null ? null : plan.time_bucket === 'month' ? _id.toISOString() : String(_id),
+                value,
+              ])
             : [[groups[0]?.value ?? 0]];
         } else if (salesByRegion) {
           const groups = await sumMongoSalesByRegion(config);
@@ -326,7 +329,7 @@ exports.ask = async (req, res) => {
         result: {
           columns: compiled
             ? [
-                ...(plan.group_by ? [{ name: plan.group_by, kind: 'string' }] : []),
+                ...(plan.group_by ? [{ name: plan.group_by, kind: plan.time_bucket === 'month' ? 'date' : 'string' }] : []),
                 { name: plan.operation === 'count' ? 'count' : 'total_' + plan.measure_field, kind: 'number' },
               ]
             : salesByRegion

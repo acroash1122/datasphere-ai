@@ -24,7 +24,11 @@ function compileMongoPlan(plan, schema) {
   const { operation, measure_field: measure, group_by: group, filters } = plan;
   if (operation === 'sum') requireField(measure, new Set(['number']));
   else if (measure != null) throw new Error('A count does not take a measure field.');
-  if (group != null) requireField(group, SCALAR_TYPES);
+  const bucket = plan.time_bucket;
+  if (bucket != null && (bucket !== 'month' || group == null)) {
+    throw new Error('Monthly grouping requires a date field.');
+  }
+  if (group != null) requireField(group, bucket ? new Set(['date']) : SCALAR_TYPES);
 
   if (!Array.isArray(filters) || filters.length > 5) {
     throw new Error('A plan may have up to five equality filters.');
@@ -42,9 +46,14 @@ function compileMongoPlan(plan, schema) {
 
   const pipeline = [];
   if (conditions.length) pipeline.push({ $match: { $and: conditions } });
+  let groupKey = group == null ? null : `$${group}`;
+  if (bucket === 'month') {
+    pipeline.push({ $match: { $expr: { $eq: [{ $type: groupKey }, 'date'] } } });
+    groupKey = { $dateTrunc: { date: groupKey, unit: 'month', timezone: 'UTC' } };
+  }
   pipeline.push({
     $group: {
-      _id: group == null ? null : `$${group}`,
+      _id: groupKey,
       value: { $sum: operation === 'count' ? 1 : `$${measure}` },
     },
   });

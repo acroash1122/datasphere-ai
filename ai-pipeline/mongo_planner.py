@@ -39,6 +39,8 @@ def propose_mongo_plan(request: MongoPlanRequest) -> MongoQueryPlan | None:
 
     messages[0]["content"] += '\nFor count, set measure_field to null. The field named after \'by\', \'per\', or \'in each\' goes in group_by. A condition such as \'active accounts\' goes in filters. Example: \'Count active accounts by country\' gives {"collection":"accounts","operation":"count","measure_field":null,"group_by":"country","filters":[{"field":"status","value":"active"}]}. Use collection and field names from the current metadata.'
 
+    messages[0]["content"] += "\nFor monthly or by-month questions, put the relevant date field in group_by and set time_bucket to month. For other grouping, omit time_bucket or set it to null."
+
     with generation_slot() as control:
         tokenizer, model = load_model()
         control.check()
