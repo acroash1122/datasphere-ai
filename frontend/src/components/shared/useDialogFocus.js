@@ -18,7 +18,8 @@ export default function useDialogFocus(ref, open, onClose, busy = false) {
     if (!stack.length) { previousOverflow = document.body.style.overflow; document.body.style.overflow = 'hidden'; }
     stack.push(root);
     const top = () => stack[stack.length - 1] === root;
-    const first = root.querySelector('[autofocus]') || focusable(root)[0] || root;
+    const first = root.querySelector('[data-dialog-initial-focus]')
+      || root.querySelector('[autofocus]') || focusable(root)[0] || root;
     if (!root.contains(document.activeElement)) first.focus();
     const onKey = event => {
       if (!top()) return;

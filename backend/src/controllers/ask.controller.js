@@ -9,6 +9,9 @@ const { hasPermission }    = require('../config/permissions');
 const { mapExecError, auditDetail } = require('../utils/execErrors');
 const { isUuid }           = require('../utils/uuid');
 const historyService      = require('../services/conversation.service');
+const { decrypt } = require('../services/encryption.service');
+const { countMongoDocuments, sumMongoSalesByRegion, runMongoAggregation } = require('../services/mongoConnection');
+const { compileMongoPlan } = require('../services/mongoPlan');
 
 // Ask + rerun (plan Phase 4 / 5, API_CONTRACT.md §3).
 //
@@ -191,9 +194,7 @@ exports.ask = async (req, res) => {
     const traceId  = history?.turn.trace_id || audit.newTraceId();
     const base     = { traceId, workspaceId: req.user.workspaceId, userId: req.user.id, connectionId: conn.id };
 
-    // The current generator/executor is PostgreSQL-specific. Future engines
-    // dispatch here; history never interprets a MongoDB query as SQL.
-    if (conn.db_type !== 'postgresql') {
+    if (conn.db_type !== 'postgresql' && conn.db_type !== 'mongodb') {
       return reply(422, { status: 'ERROR', trace_id: traceId, question,
         message: 'Query execution for this database type is not available yet.' });
     }
@@ -205,7 +206,7 @@ exports.ask = async (req, res) => {
     }
     schemaHash = cache.schema_hash;
     // Never send DataSphere's own system schema to the AI, never query it
-    if (await isSystemConnection(conn.id, cache)) {
+    if (conn.db_type === 'postgresql' && await isSystemConnection(conn.id, cache)) {
       return reply(400, { error: SYSTEM_DB_MESSAGE });
     }
 
@@ -215,6 +216,131 @@ exports.ask = async (req, res) => {
     if (!questionEvent) {
       const error = 'Could not record the audit trail for this question, so it was not processed.';
       return reply(503, { error, message: error, trace_id: traceId, status: 'ERROR' });
+    }
+
+    if (conn.db_type === 'mongodb') {
+      const match = /^how many\s+(.+?)\s+are\s+(there|completed|pending|shipped|cancelled)\??$/i.exec(question.trim());
+      const requestedStatus = match?.[2].toLowerCase();
+      const statusFilter = requestedStatus === 'there' ? undefined : requestedStatus;
+      const salesByRegion = /^(?:show\s+)?total\s+sales\s+by\s+region[.?!]?$/i.test(question.trim());
+      const collectionName = salesByRegion ? 'orders' : match?.[1].trim();
+      let collection = cache.schema_json?.collections?.find(({ name }) => name === collectionName);
+      let plan;
+      let compiled;
+      const collections = cache.schema_json?.collections ?? [];
+
+      if (!collection && !salesByRegion && collections.length) {
+        try {
+          plan = await aiPipeline.planMongoQuery(question, collections, traceId);
+        } catch {
+          return reply(503, {
+            status: 'ERROR', trace_id: traceId, question,
+            message: 'The MongoDB planner is unavailable. Check the AI service and try again.',
+          });
+        }
+
+        if (plan) {
+          try {
+            compiled = compileMongoPlan(plan, cache.schema_json);
+            collection = collections.find(({ name }) => name === compiled.collection);
+          } catch {
+            return reply(200, {
+              status: 'CLARIFY', trace_id: traceId, question,
+              message: 'Specify the collection, the field to group by, and any filters.',
+            });
+          }
+        }
+      }
+      if (salesByRegion && (!collection || !['region', 'status', 'total'].every(
+        name => collection.fields?.some(field => field.name === name),
+      ))) {
+        return reply(200, {
+          status: 'CLARIFY', trace_id: traceId, question,
+          message: 'Sales by region requires region, status, and total fields in orders. Refresh the connection schema.',
+        });
+      }
+
+      if (!collection) {
+        return reply(200, {
+          status: 'CLARIFY', trace_id: traceId, question,
+          message: 'Try “How many <collection name> are there?” with a collection shown in View schema.',
+        });
+      }
+
+      const current = await DatabaseConnection.findOne({
+        where: { id: conn.id, workspace_id: req.user.workspaceId, deleted_at: null },
+      });
+      if (!current || !sameSettings(conn, current)) {
+        return reply(409, {
+          status: 'ERROR', trace_id: traceId, question,
+          message: MESSAGES.CONNECTION_CHANGED,
+        });
+      }
+
+      const started = Date.now();
+      const operation = compiled ? plan.operation : salesByRegion ? 'sumSalesByRegion' : 'countDocuments';
+      let rows;
+      try {
+        const config = {
+          host: current.host,
+          port: current.port,
+          database_name: current.database_name,
+          db_username: current.db_username,
+          password: decrypt(current.encrypted_password),
+          ssl: current.ssl,
+        };
+        if (compiled) {
+          const groups = await runMongoAggregation(config, compiled);
+          rows = plan.group_by
+            ? groups.map(({ _id, value }) => [
+                _id == null ? null : plan.time_bucket === 'month' ? _id.toISOString() : String(_id),
+                value,
+              ])
+            : [[groups[0]?.value ?? 0]];
+        } else if (salesByRegion) {
+          const groups = await sumMongoSalesByRegion(config);
+          rows = groups.map(group => [group._id, group.total_sales]);
+        } else {
+          rows = [[await countMongoDocuments(config, collection.name, statusFilter)]];
+        }
+      } catch {
+        const message = 'Could not run the MongoDB query. Check the connection and refresh its schema.';
+        await audit.record({
+          ...base, eventType: 'EXEC_FAILED', severity: 'ERROR',
+          payload: { message, operation, collection: collection.name },
+        });
+        return reply(200, { status: 'EXEC_FAILED', trace_id: traceId, question, message });
+      }
+
+      const durationMs = Date.now() - started;
+      await audit.record({
+        ...base, eventType: 'EXECUTED', latencyMs: durationMs,
+        payload: {
+          operation, collection: collection.name, row_count: Math.min(rows.length, 100),
+          ...(compiled
+            ? { mongo_plan: plan }
+            : { filter: salesByRegion ? { status: { $in: ['completed', 'shipped'] } } : statusFilter ? { status: statusFilter } : {} }),
+        },
+      });
+      return reply(200, {
+        status: 'EXECUTED', trace_id: traceId, question,
+        message: compiled ? 'MongoDB query completed.'
+          : salesByRegion ? 'Sales by region for completed and shipped orders.' : 'Count: ' + rows[0][0] + '.',
+        result: {
+          columns: compiled
+            ? [
+                ...(plan.group_by ? [{ name: plan.group_by, kind: plan.time_bucket === 'month' ? 'date' : 'string' }] : []),
+                { name: plan.operation === 'count' ? 'count' : 'total_' + plan.measure_field, kind: 'number' },
+              ]
+            : salesByRegion
+              ? [{ name: 'region', kind: 'string' }, { name: 'total_sales', kind: 'number' }]
+              : [{ name: 'count', kind: 'number' }],
+          rows: rows.slice(0, 100),
+          rowCount: Math.min(rows.length, 100),
+          truncated: rows.length > 100,
+          durationMs,
+        },
+      });
     }
 
     // 2. AI pipeline (180 s default timeout, x-service-key + X-Trace-Id). A network

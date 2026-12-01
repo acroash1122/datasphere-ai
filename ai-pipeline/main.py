@@ -16,7 +16,9 @@ from pydantic import BaseModel, Field, ConfigDict
 
 import llm_fallback
 import model_loader
-from local_inference import generation_lock
+from local_inference import generation_lock, InferenceBusy, InferenceTimeout
+from mongo_planner import MongoPlanRequest, propose_mongo_plan
+from pydantic import ValidationError
 from graph import run_pipeline
 from recommendations import RecommendationRequest, RecommendationResponse, recommend
 
@@ -151,6 +153,21 @@ async def run_query_pipeline(request: QueryRequest,
         result = {'status': 'ERROR', 'error': f'Pipeline failed: {type(e).__name__}'}
     result['trace_id'] = trace_id
     return result
+
+
+@app.post('/mongo/plan')
+def plan_mongo_query(request: MongoPlanRequest, x_service_key: Optional[str] = Header(None)):
+    verify_service_key(x_service_key)
+    try:
+        plan = propose_mongo_plan(request)
+    except InferenceBusy:
+        raise HTTPException(status_code=503, detail='The AI model is busy.')
+    except InferenceTimeout:
+        raise HTTPException(status_code=504, detail='MongoDB planning timed out.')
+    except ValidationError:
+        plan = None
+
+    return {'plan': plan.model_dump() if plan else None}
 
 
 @app.get('/health')

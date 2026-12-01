@@ -79,4 +79,22 @@ async function getRecommendations(metadata) {
   return response.data;
 }
 
-module.exports = { callAIPipeline, getModelStatus, timeoutMs, DEFAULT_TIMEOUT_MS, getRecommendations };
+async function planMongoQuery(question, collections, traceId) {
+  const words = new Set(question.toLowerCase().match(/[a-z0-9_]+/g) ?? []);
+  const namedCollections = collections.filter(({ name }) => words.has(name.toLowerCase()));
+  const selectedCollections = (namedCollections.length === 1 ? namedCollections : collections).slice(0, 25);
+  const response = await axios.post(
+    `${process.env.AI_SERVICE_URL}/mongo/plan`,
+    { question, collections: selectedCollections },
+    {
+      headers: {
+        'x-service-key': process.env.AI_SERVICE_SECRET,
+        'X-Trace-Id': traceId,
+      },
+      timeout: timeoutMs(),
+    },
+  );
+  return response.data?.plan;
+}
+
+module.exports = { callAIPipeline, getModelStatus, timeoutMs, DEFAULT_TIMEOUT_MS, getRecommendations, planMongoQuery };

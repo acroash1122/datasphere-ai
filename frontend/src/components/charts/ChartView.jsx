@@ -292,8 +292,11 @@ export default function ChartView({
             <ChartTypePicker value={chart.type} available={available} onChange={changeType} />
           )}
           {!readOnly && onPin && chart.type !== 'empty' && (
-            <button type="button" onClick={handlePin} disabled={pinState === 'saving' || pinState === 'saved'}
-              className="btn-secondary btn-save disabled:opacity-60 disabled:cursor-not-allowed">
+            <button type="button"
+              onClick={() => { if (pinState !== 'saving' && pinState !== 'saved') handlePin(); }}
+              disabled={pinState === 'saved'}
+              aria-disabled={pinState === 'saving' || pinState === 'saved'}
+              className="btn-secondary btn-save aria-disabled:opacity-60 aria-disabled:cursor-not-allowed">
               {pinState === 'saving' ? 'Pinning...' : pinState === 'saved' ? 'Pinned' : pinState === 'error' ? 'Retry pin' : 'Pin to insights'}
             </button>
           )}

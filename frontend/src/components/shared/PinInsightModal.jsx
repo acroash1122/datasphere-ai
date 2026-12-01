@@ -40,7 +40,7 @@ export default function PinInsightModal({ traceId, chartConfig, defaultTitle = '
       <form id="pin-insight-form" onSubmit={submit} className="space-y-4">
         <div>
           <label htmlFor="insight-title" className="block text-sm font-medium text-dark-300 mb-1.5">Title</label>
-          <input id="insight-title" type="text" value={title} maxLength={255} autoFocus aria-describedby="pin-insight-description" aria-invalid={Boolean(error)}
+          <input id="insight-title" type="text" value={title} maxLength={255} data-dialog-initial-focus aria-describedby="pin-insight-description" aria-invalid={Boolean(error)}
             onChange={e => setTitle(e.target.value)}
             className="w-full bg-dark-900/80 border border-dark-600 rounded-xl px-4 py-2.5
                        text-dark-100 placeholder:text-muted focus:border-primary-500 transition-all"

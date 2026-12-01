@@ -143,7 +143,10 @@ function computeSchemaHash(tables) {
 
 // ── Cache ─────────────────────────────────────────────────────────────────────
 async function saveSchema(connectionId, schemaJson, { transaction } = {}) {
-  const schema_hash    = computeSchemaHash(schemaJson.tables);
+  const schemaItems = schemaJson.collections
+    ? [...schemaJson.collections].sort((a, b) => a.name.localeCompare(b.name))
+    : schemaJson.tables;
+  const schema_hash = computeSchemaHash(schemaItems);
   const last_synced_at = new Date();
   await SchemaCache.upsert({
     connection_id: connectionId,

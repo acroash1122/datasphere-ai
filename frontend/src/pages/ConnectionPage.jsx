@@ -68,6 +68,7 @@ export default function ConnectionPage() {
       setCreated({
         name: data.connection?.connection_name || body.connection_name,
         tables: data.schema_table_count,
+        itemLabel: body.db_type === 'mongodb' ? 'collection' : 'table',
         privilege_warning: data.privilege_warning ?? data.connection?.privilege_warning ?? null,
       });
       setShowForm(false);
@@ -172,16 +173,18 @@ export default function ConnectionPage() {
         <div className="space-y-2 animate-slide-up" data-testid="create-success">
           <div className="bg-green-500/10 border border-green-500/30 text-green-400 text-sm rounded-xl px-4 py-3">
             ✓ Connected “{created.name}”.
-            {typeof created.tables === 'number' && ` ${created.tables} table${created.tables === 1 ? '' : 's'} extracted.`}
+            {typeof created.tables === 'number' && ` ${created.tables} ${created.itemLabel}${created.tables === 1 ? '' : 's'} extracted.`}
           </div>
-          {created.privilege_warning && <PrivilegeWarning detail={created.privilege_warning} />}
+          {created.itemLabel === 'collection' ? (
+            <p className="text-sm text-muted">Use a read-only MongoDB account. Collection discovery does not verify write permissions.</p>
+          ) : created.privilege_warning && <PrivilegeWarning detail={created.privilege_warning} />}
         </div>
       )}
 
       {/* Create form (Admin) */}
       {canManage && showForm && (
         <div className="card animate-slide-up">
-          <h2 className="text-lg font-semibold text-dark-100 mb-4">Add PostgreSQL Connection</h2>
+          <h2 className="text-lg font-semibold text-dark-100 mb-4">Add Database Connection</h2>
           {createError && (
             <div id="create-connection-error" className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3 mb-4" role="alert">
               {createError}

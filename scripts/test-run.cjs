@@ -90,7 +90,7 @@ async function main() {
       [npmCli, 'ls', '--depth=0', '--json'], process.env, path.resolve(root, folder));
     const exe = name => path.join(pgBin, name + (process.platform === 'win32' ? '.exe' : ''));
     if (!run(dir, 'initdb', exe('initdb'), ['-D', state.cluster, '-U', 'postgres', '--auth=trust', '--encoding=UTF8', '--locale=C'])) throw new Error('initdb failed; see log');
-    if (!run(dir, 'pg-start', exe('pg_ctl'), ['-D', state.cluster, '-l', path.join(dir, 'postgres.log'), '-o', `-p ${state.pgPort} -h 127.0.0.1`, '-w', 'start'])) throw new Error('PostgreSQL startup failed');
+    if (!run(dir, 'pg-start', exe('pg_ctl'), ['-D', state.cluster, '-l', path.join(dir, 'postgres.log'), '-o', `-p ${state.pgPort} -h 127.0.0.1 -c unix_socket_directories=`, '-w', 'start'])) throw new Error('PostgreSQL startup failed');
     const c = new Client({ host: '127.0.0.1', port: state.pgPort, user: 'postgres', database: 'postgres' });
     await c.connect();
     try {

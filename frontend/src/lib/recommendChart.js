@@ -22,8 +22,10 @@ export const MAX_BAR_CATEGORIES = 30;
 
 const PROPORTION_WORDS = /proportion|share|breakdown|distribution|percent/i;
 
+const chartKind = kind => kind === 'string' ? 'text' : kind;
+
 const indicesOf = (columns, kind) =>
-  columns.flatMap((c, i) => (c.kind === kind ? [i] : []));
+  columns.flatMap((c, i) => (chartKind(c.kind) === kind ? [i] : []));
 
 function analyse(columns = [], rows = []) {
   return {
@@ -96,7 +98,7 @@ export function isConfigValid(chart, columns = [], rows = []) {
   if (chart.type === 'empty') return rows.length === 0;
   if (!compatibleTypes(columns, rows).includes(chart.type)) return false;
 
-  const kindAt = i => columns[i]?.kind;
+  const kindAt = i => chartKind(columns[i]?.kind);
   const allNumbers = list => Array.isArray(list) && list.length > 0 && list.every(i => kindAt(i) === 'number');
   switch (chart.type) {
     case 'kpi':  return allNumbers(chart.values);
