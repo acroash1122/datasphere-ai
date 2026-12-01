@@ -43,4 +43,21 @@ function countMongoDocuments(config, collectionName, status) {
   );
 }
 
-module.exports = { inspectMongoConnection, countMongoDocuments };
+function sumMongoSalesByRegion(config) {
+  return withMongoDatabase(config, database =>
+    database.collection('orders').aggregate([
+      { $match: { status: { $in: ['completed', 'shipped'] } } },
+      { $group: { _id: '$region', total_sales: { $sum: '$total' } } },
+      { $sort: { _id: 1 } },
+      { $limit: 101 },
+    ], { maxTimeMS: 5000 }).toArray(),
+  );
+}
+
+function runMongoAggregation(config, { collection, pipeline }) {
+  return withMongoDatabase(config, database =>
+    database.collection(collection).aggregate(pipeline, { maxTimeMS: 5000 }).toArray(),
+  );
+}
+
+module.exports = { inspectMongoConnection, countMongoDocuments, sumMongoSalesByRegion, runMongoAggregation };

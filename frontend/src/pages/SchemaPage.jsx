@@ -124,8 +124,24 @@ export default function SchemaPage() {
           <p className="card text-dark-400">No collections were found in this database.</p>
         ) : (
           <ul className="space-y-3">
-            {schema.collections.map(({ name }) => (
-              <li key={name} className="card font-mono text-dark-100 break-all">{name}</li>
+            {schema.collections.map(({ name, fields }) => (
+              <li key={name} className="card break-all">
+                <h2 className="font-mono font-semibold text-dark-100">{name}</h2>
+                {fields?.length ? (
+                  <dl className="mt-3 space-y-2 text-sm">
+                    {fields.map(field => (
+                      <div key={field.name} className="flex flex-wrap gap-x-3">
+                        <dt className="font-mono text-dark-200">{field.name}</dt>
+                        <dd className="text-muted">{field.types.join(', ')}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                ) : (
+                  <p className="mt-2 text-sm text-muted">
+                    {fields ? 'No fields found in the sample.' : 'Field info unavailable.'}
+                  </p>
+                )}
+              </li>
             ))}
           </ul>
         )}
