@@ -10,6 +10,7 @@ class MongoFilter(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     field: FieldName
+    operator: Literal["eq", "gt", "gte", "lt", "lte"] = "eq"
     value: str | int | float | bool
 
 

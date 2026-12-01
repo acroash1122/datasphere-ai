@@ -9,11 +9,20 @@ exports.getRecommendations = async (req, res) => {
   res.set('Cache-Control', 'no-store');
   try {
     const conn = req.dbConnection;
-    if (conn.status !== 'CONNECTED' || conn.db_type !== 'postgresql') {
-      return res.status(409).json({ error: 'Recommendations need an available PostgreSQL connection.' });
+    if (conn.status !== 'CONNECTED' || !['postgresql', 'mongodb'].includes(conn.db_type)) {
+      return res.status(409).json({ error: 'Recommendations need an available database connection.' });
     }
     const stored = await SchemaCache.findOne({ where: { connection_id: conn.id } });
     if (!stored) return res.status(409).json({ error: 'Schema unavailable. Refresh the connection schema.' });
+    if (conn.db_type === 'mongodb') {
+      const collections = stored.schema_json?.collections;
+      const recommendations = (Array.isArray(collections) ? collections : [])
+        .filter(({ name }) => typeof name === 'string' && /^[A-Za-z0-9_]+$/.test(name))
+        .slice(0, 6)
+        .map(({ name }) => ({ id: name, question: `How many ${name} are there?` }));
+
+      return res.json({ connection_id: conn.id, recommendations });
+    }
     if (isSystemSchema(stored.schema_json)) return res.status(400).json({
       error: SYSTEM_DB_MESSAGE, code: 'SYSTEM_DATABASE_NOT_ALLOWED', retryable: false,
     });

@@ -17,7 +17,10 @@ function compileMongoPlan(plan, schema) {
       : undefined;
     const types = field?.types?.filter(type => type !== 'null');
     if (!types?.length || !types.every(type => allowedTypes.has(type))) {
-      throw new Error('A field is missing or has an unsupported type.');
+      const actual = field ? (types?.join(', ') || 'no observed type') : 'missing from schema';
+      throw new Error(
+        `Field ${JSON.stringify(String(name).slice(0, 255))}: ${actual}; expected ${[...allowedTypes].join(' or ')}.`,
+      );
     }
   }
 
@@ -34,14 +37,38 @@ function compileMongoPlan(plan, schema) {
     throw new Error('A plan may have up to five equality filters.');
   }
 
+  const operators = new Map([
+    ['eq', '$eq'], ['gt', '$gt'], ['gte', '$gte'], ['lt', '$lt'], ['lte', '$lte'],
+  ]);
   const conditions = filters.map(filter => {
-    const { field, value } = filter;
+    const { field, value, operator = 'eq' } = filter;
+    const mongoOperator = operators.get(operator);
+    if (!mongoOperator) throw new Error('Unsupported comparison operator.');
+
+    const usesDate = collection.fields?.some(
+      item => item.name === field && item.types.includes('date'),
+    );
+    if (usesDate) {
+      requireField(field, new Set(['date']));
+      if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+        throw new Error('Date filters require YYYY-MM-DD.');
+      }
+      const date = new Date(value + 'T00:00:00.000Z');
+      if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+        throw new Error('Invalid calendar date.');
+      }
+      return { [field]: { [mongoOperator]: date } };
+    }
+
     const type = typeof value;
     if (!SCALAR_TYPES.has(type) || (type === 'number' && !Number.isFinite(value))) {
       throw new Error('Filter values must be text, finite numbers, or booleans.');
     }
+    if (operator !== 'eq' && type !== 'number') {
+      throw new Error('Range filters require a numeric or date field.');
+    }
     requireField(field, new Set([type]));
-    return { [field]: { $eq: value } };
+    return { [field]: { [mongoOperator]: value } };
   });
 
   const pipeline = [];
