@@ -217,7 +217,11 @@ test('MongoDB metadata and document snapshots use the same history API; SQL pipe
   expect(loaded.body.turns[0].response.result.documents).toEqual(docs);
   expect(loaded.body.turns[0].response.query.language).toBe('mongodb');
   expect(toPublicResponse(envelope).sql).toBeUndefined();
-  expect((await ask(c, { connection_id: conn.id })).status).toBe(422);
+  const missingSchema = await ask(c, { connection_id: conn.id });
+  expect(missingSchema.status).toBe(400);
+  expect(missingSchema.body.error).toBe(
+    'Schema not extracted yet. Refresh the connection schema.',
+  );
   expect(ai.callAIPipeline).not.toHaveBeenCalled();
 });
 
