@@ -59,9 +59,27 @@ export default function QueryResultCard({ response, onPin, onRefreshSchema, read
     <ValidationPanel validation={validation} attempts={attempts} intent={intent} plan={plan}
       reasoningTrace={reasoningTrace} />
   );
-  const details = (sql || panel) && <details className="technical-details">
-    <summary>Query details <span className="text-xs text-muted ml-2">SQL and validation</span></summary>
-    <div className="technical-body"><SqlBlock sql={sql} approved={status === 'EXECUTED'} />{panel}</div>
+  const query = response.query;
+  const mongoArgs = query?.language === 'mongodb' && status === 'EXECUTED'
+    ? query.operation === 'aggregate' ? query.pipeline
+      : query.operation === 'countDocuments' ? query.filter : null
+    : null;
+  const details = (sql || panel || mongoArgs) && <details className="technical-details">
+    <summary>Query details <span className="text-xs text-muted ml-2">{mongoArgs ? 'MongoDB operation' : 'SQL and validation'}</span></summary>
+    <div className="technical-body">
+      <SqlBlock sql={sql} approved={status === 'EXECUTED'} />
+      {mongoArgs && (
+        <div className="bg-dark-950 rounded-xl p-4 border border-dark-700/50">
+          <p className="text-xs text-primary-400 font-mono mb-2">MongoDB · read-only operation executed</p>
+          <pre className="text-blue-300 font-mono text-sm whitespace-pre-wrap break-words" data-testid="mongo-query">
+            {JSON.stringify({ collection: query.collection, operation: query.operation,
+              ...(query.operation === 'aggregate' ? { pipeline: mongoArgs } : { filter: mongoArgs }),
+            }, null, 2)}
+          </pre>
+        </div>
+      )}
+      {panel}
+    </div>
   </details>;
 
   let body;

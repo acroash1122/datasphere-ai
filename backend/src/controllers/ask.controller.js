@@ -165,6 +165,98 @@ async function refuseExecution({ req, conn, traceId, sql, reason, message, extra
 // { question, connection_id } → pipeline → (if APPROVED) read-only execution.
 // The connection was checked against the caller's workspace by
 // loadConnectionFrom(req => req.body.connection_id) → req.dbConnection.
+function parseMonthlyMongoCount(question) {
+  const match = /^count\s+(\w+)\s+with\s+(?:a\s+)?(\w+)\s+greater\s+than\s+(\d+(?:\.\d+)?)\s+and\s+(?:an?\s+)?(\w+)\s+in\s+([a-z]+)\s+(\d{4})[.!?]?$/i
+    .exec(question.trim());
+  if (!match) return null;
+
+  const [, collection, amountField, amount, dateField, monthName, year] = match;
+  const months = ['january', 'february', 'march', 'april', 'may', 'june',
+    'july', 'august', 'september', 'october', 'november', 'december'];
+  const month = months.indexOf(monthName.toLowerCase());
+  if (month === -1 || Number(year) < 1000 || Number(year) > 9998) return null;
+
+  const boundary = offset => new Date(Date.UTC(Number(year), month + offset, 1))
+    .toISOString().slice(0, 10);
+
+  return {
+    collection,
+    operation: 'count',
+    measure_field: null,
+    group_by: null,
+    filters: [
+      { field: amountField, operator: 'gt', value: Number(amount) },
+      { field: dateField, operator: 'gte', value: boundary(0) },
+      { field: dateField, operator: 'lt', value: boundary(1) },
+    ],
+  };
+}
+
+function parseGroupedMonthlyMongoCount(question) {
+  const match = /^count\s+(?:(completed|pending|shipped|cancelled)\s+)?([a-z_]\w*)\s+(?:in\s+each|by)\s+([a-z_]\w*)\s+where\s+([a-z_]\w*)\s+(?:is\s+)?greater\s+than\s+(\d+(?:\.\d+)?)\s+and\s+([a-z_]\w*)\s+(?:is\s+)?in\s+([a-z]+)\s+(\d{4})[.?!]?$/i.exec(question.trim());
+  if (!match) return null;
+
+  const [, status, collection, group, amountField, amount, dateField, monthName, year] = match;
+  const months = [
+    'january', 'february', 'march', 'april', 'may', 'june',
+    'july', 'august', 'september', 'october', 'november', 'december',
+  ];
+  const month = months.indexOf(monthName.toLowerCase());
+  const threshold = Number(amount);
+  if (month < 0 || Number(year) < 100 || !Number.isFinite(threshold)) return null;
+
+  const boundary = offset => new Date(Date.UTC(Number(year), month + offset, 1))
+    .toISOString().slice(0, 10);
+
+  return {
+    collection,
+    operation: 'count',
+    measure_field: null,
+    group_by: group,
+    filters: [
+      { field: amountField, operator: 'gt', value: threshold },
+      { field: dateField, operator: 'gte', value: boundary(0) },
+      { field: dateField, operator: 'lt', value: boundary(1) },
+      ...(status ? [{ field: 'status', operator: 'eq', value: status.toLowerCase() }] : []),
+    ],
+  };
+}
+
+function parseMonthlyRegionSalesRanking(question) {
+  const match = /^(?:show\s+)?(?:the\s+)?(top|bottom)\s+(\d+)\s+regions\s+by\s+total\s+sales\s+from\s+(completed|pending|shipped|cancelled)\s+orders\s+in\s+([a-z]+)\s+(\d{4})(?:,\s*(highest|lowest)\s+sales\s+first)?[.!?]?$/i
+    .exec(question.trim());
+  if (!match) return null;
+
+  const [, rank, size, status, monthName, year, explicitOrder] = match;
+  const limit = Number(size);
+  const highestFirst = rank.toLowerCase() === 'top';
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) return null;
+  if (explicitOrder && explicitOrder.toLowerCase() !== (highestFirst ? 'highest' : 'lowest')) {
+    return null;
+  }
+
+  const months = ['january', 'february', 'march', 'april', 'may', 'june',
+    'july', 'august', 'september', 'october', 'november', 'december'];
+  const month = months.indexOf(monthName.toLowerCase());
+  if (month < 0 || Number(year) < 1000 || Number(year) > 9998) return null;
+  const boundary = offset => new Date(Date.UTC(Number(year), month + offset, 1))
+    .toISOString().slice(0, 10);
+
+  return {
+    collection: 'orders',
+    operation: 'sum',
+    measure_field: 'total',
+    group_by: 'region',
+    sort: highestFirst ? 'desc' : 'asc',
+    limit,
+    filters: [
+      { field: 'status', operator: 'eq', value: status.toLowerCase() },
+      { field: 'order_date', operator: 'gte', value: boundary(0) },
+      { field: 'order_date', operator: 'lt', value: boundary(1) },
+    ],
+  };
+}
+
 exports.ask = async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
@@ -231,7 +323,10 @@ exports.ask = async (req, res) => {
 
       if (!collection && !salesByRegion && collections.length) {
         try {
-          plan = await aiPipeline.planMongoQuery(question, collections, traceId);
+          plan = parseMonthlyRegionSalesRanking(question)
+            ?? parseGroupedMonthlyMongoCount(question)
+            ?? parseMonthlyMongoCount(question)
+            ?? await aiPipeline.planMongoQuery(question, collections, traceId);
         } catch {
           return reply(503, {
             status: 'ERROR', trace_id: traceId, question,
@@ -243,7 +338,8 @@ exports.ask = async (req, res) => {
           try {
             compiled = compileMongoPlan(plan, cache.schema_json);
             collection = collections.find(({ name }) => name === compiled.collection);
-          } catch {
+          } catch (err) {
+            logger.warn('MongoDB plan rejected', { trace_id: traceId, reason: err.message });
             return reply(200, {
               status: 'CLARIFY', trace_id: traceId, question,
               message: 'Specify the collection, the field to group by, and any filters.',
@@ -263,7 +359,7 @@ exports.ask = async (req, res) => {
       if (!collection) {
         return reply(200, {
           status: 'CLARIFY', trace_id: traceId, question,
-          message: 'Try “How many <collection name> are there?” with a collection shown in View schema.',
+          message: 'Could not build a MongoDB query from this question. Specify the collection, filters, and any grouping field.',
         });
       }
 
@@ -313,6 +409,19 @@ exports.ask = async (req, res) => {
       }
 
       const durationMs = Date.now() - started;
+      const mongoQuery = compiled
+        ? {
+            language: 'mongodb',
+            operation: 'aggregate',
+            collection: compiled.collection,
+            pipeline: require('mongodb').BSON.EJSON.serialize(compiled.pipeline),
+          }
+        : salesByRegion ? null : {
+            language: 'mongodb',
+            operation: 'countDocuments',
+            collection: collection.name,
+            filter: statusFilter ? { status: statusFilter } : {},
+          };
       await audit.record({
         ...base, eventType: 'EXECUTED', latencyMs: durationMs,
         payload: {
@@ -324,6 +433,7 @@ exports.ask = async (req, res) => {
       });
       return reply(200, {
         status: 'EXECUTED', trace_id: traceId, question,
+        ...(mongoQuery ? { query: mongoQuery } : {}),
         message: compiled ? 'MongoDB query completed.'
           : salesByRegion ? 'Sales by region for completed and shipped orders.' : 'Count: ' + rows[0][0] + '.',
         result: {
