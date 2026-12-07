@@ -28,4 +28,7 @@ router.post('/',
 // DELETE /api/insights/:insightId — Admin any; Editor only their own
 router.delete('/:insightId', requirePermission('insights:pin'), ctrl.deleteInsight);
 
+router.post('/:insightId/share/slack',
+  requirePermission('insights:pin'), ctrl.shareToSlack);
+
 module.exports = router;

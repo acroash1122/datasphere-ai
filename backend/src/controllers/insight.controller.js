@@ -171,3 +171,51 @@ exports.deleteInsight = async (req, res) => {
     return res.status(500).json({ error: 'Internal server error.' });
   }
 };
+
+
+exports.shareToSlack = async (req, res) => {
+  const workspaceId = process.env.SLACK_INSIGHTS_WORKSPACE_ID;
+  if (!workspaceId || req.user.workspaceId !== workspaceId) {
+    return res.status(403).json({ error: 'Slack sharing is unavailable for this workspace.' });
+  }
+
+  try {
+    const insight = await findInWorkspace(req, req.params.insightId);
+    if (!insight) return res.status(404).json(NOT_FOUND);
+
+    const webhook = new URL(process.env.SLACK_INSIGHTS_WEBHOOK_URL);
+    const link = new URL(
+      `/insights/${encodeURIComponent(insight.id)}`,
+      process.env.INVITATION_APP_URL || process.env.FRONTEND_URL,
+    );
+
+    if (webhook.origin !== 'https://hooks.slack.com' ||
+        !webhook.pathname.startsWith('/services/') ||
+        !['http:', 'https:'].includes(link.protocol)) {
+      return res.status(503).json({ error: 'Slack sharing settings are invalid.' });
+    }
+
+    const response = await fetch(webhook, {
+      method: 'POST',
+      redirect: 'error',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text: `Open saved insight in DataSphere: ${link.href}`,
+        unfurl_links: false,
+        unfurl_media: false,
+        blocks: [
+          { type: 'section', text: { type: 'plain_text', text: insight.title } },
+          { type: 'section', text: { type: 'mrkdwn', text: `<${link.href}|Open in DataSphere>` } },
+        ],
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+
+    if (!response.ok) {
+      return res.status(502).json({ error: 'Slack could not accept the message.' });
+    }
+    return res.json({ shared: true });
+  } catch {
+    return res.status(502).json({ error: 'Could not share to Slack. Check the channel before retrying.' });
+  }
+};

@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useAuth, PERMISSIONS } from '../context/AuthContext';
-import { getInsight } from '../services/insightService';
+import { getInsight, shareInsightToSlack } from '../services/insightService';
 import { rerunQuery } from '../services/askService';
 import { refreshSchema } from '../services/connectionService';
 import { errorMessage } from '../services/api';
@@ -29,6 +29,18 @@ export default function InsightDetailPage() {
   const { id } = useParams();
   const { can } = useAuth();
   const canRefresh = can(PERMISSIONS.SCHEMA_REFRESH);
+  const [slackShare, setSlackShare] = useState(null);
+  const currentShare = slackShare?.id === id ? slackShare : null;
+
+  const shareToSlack = async () => {
+    setSlackShare({ id, pending: true });
+    try {
+      await shareInsightToSlack(id);
+      setSlackShare({ id, message: 'Shared to Slack.' });
+    } catch (err) {
+      setSlackShare({ id, error: errorMessage(err, 'Could not share to Slack.') });
+    }
+  };
   const [insight, setInsight]   = useState(null);
   const [loadError, setLoadError] = useState('');
   const [run, setRun]           = useState(null);    // rerun response + ranAt
@@ -97,6 +109,14 @@ export default function InsightDetailPage() {
               Last run {formatDateTime(run.ranAt)}
             </span>
           )}
+          {can('insights:pin') && (
+            <button type="button" onClick={shareToSlack} disabled={currentShare?.pending}
+              className="btn-secondary disabled:opacity-50">
+              {currentShare?.pending ? 'Sharing...' : 'Share to Slack'}
+            </button>
+          )}
+          {currentShare?.message && <span role="status">{currentShare.message}</span>}
+          {currentShare?.error && <span role="alert">{currentShare.error}</span>}
           <button type="button" onClick={() => rerun(insight.trace_id)} disabled={running}
             className="btn-secondary disabled:opacity-50">
             {running ? 'Running...' : '↻ Run again'}
