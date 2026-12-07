@@ -31,6 +31,12 @@ afterEach(() => { localStorage.clear(); vi.clearAllMocks(); });
 
 const cardFor = name => screen.getByText(name).closest('[data-testid="connection-card"]');
 
+const toggleDetails = name => {
+  const button = within(cardFor(name)).getByRole('button', { name: `Details for ${name}` });
+  fireEvent.click(button);
+  return button;
+};
+
 describe('cloud host detection', () => {
   it.each([
     ['db.abcd.supabase.co', true],
@@ -46,13 +52,26 @@ describe('cloud host detection', () => {
 describe('ConnectionPage — Admin', () => {
   beforeEach(() => signIn('admin'));
 
-  it('lists connections with status, last synced and the amber write-privilege banner', async () => {
+  it('shows the essentials and reveals technical details and maintenance actions on demand', async () => {
     renderPage(<ConnectionPage />);
     expect(await screen.findByText('Sales Demo')).toBeInTheDocument();
     expect(within(cardFor('Sales Demo')).getByText('CONNECTED')).toBeInTheDocument();
-    expect(within(cardFor('Sales Demo')).getByText('just now')).toBeInTheDocument();
+    const sales = within(cardFor('Sales Demo'));
+    expect(sales.getByText('PostgreSQL')).toBeVisible();
+    expect(sales.getByText('just now')).not.toBeVisible();
+    expect(sales.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    const toggle = toggleDetails('Sales Demo');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(sales.getByText('just now')).toBeVisible();
+    expect(sales.getByRole('button', { name: 'Edit' })).toBeVisible();
+    toggleDetails('Sales Demo');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(sales.getByText('just now')).not.toBeVisible();
     expect(within(cardFor('Sales Demo')).queryByTestId('privilege-warning')).not.toBeInTheDocument();
     const warning = within(cardFor('Superuser DB')).getByTestId('privilege-warning');
+    expect(warning).not.toBeVisible();
+    toggleDetails('Superuser DB');
+    expect(warning).toBeVisible();
     expect(warning).toHaveTextContent('This user can modify data — use a read-only role such as datasphere_ro');
     expect(within(cardFor('Sales Demo')).getByRole('link', { name: 'Ask AI' })).toHaveAttribute('href', '/chat?connection=c-1');
     expect(within(cardFor('Sales Demo')).getByRole('link', { name: 'View schema' })).toHaveAttribute('href', '/schema/c-1');
@@ -113,6 +132,7 @@ describe('ConnectionPage — Admin', () => {
     updateConnection.mockResolvedValue(res({ connection: demo, privilege_warning: null }));
     renderPage(<ConnectionPage />);
     await screen.findByText('Sales Demo');
+    toggleDetails('Sales Demo');
     fireEvent.click(within(cardFor('Sales Demo')).getByRole('button', { name: 'Edit' }));
 
     const dialog = screen.getByRole('dialog');
@@ -134,6 +154,7 @@ describe('ConnectionPage — Admin', () => {
     deleteConnection.mockResolvedValue(res({ message: 'Connection deleted' }));
     renderPage(<ConnectionPage />);
     await screen.findByText('Sales Demo');
+    toggleDetails('Sales Demo');
     fireEvent.click(within(cardFor('Sales Demo')).getByRole('button', { name: 'Delete' }));
     expect(deleteConnection).not.toHaveBeenCalled();
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete connection' }));
@@ -149,6 +170,7 @@ describe('ConnectionPage — Editor / Viewer', () => {
     renderPage(<ConnectionPage />);
     await screen.findByText('Sales Demo');
     expect(screen.queryByRole('button', { name: /New Connection/ })).not.toBeInTheDocument();
+    toggleDetails('Sales Demo');
     expect(within(cardFor('Sales Demo')).queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
     fireEvent.click(within(cardFor('Sales Demo')).getByRole('button', { name: 'Refresh schema' }));
     expect(await screen.findByTestId('toast')).toHaveTextContent('No changes');
@@ -160,6 +182,7 @@ describe('ConnectionPage — Editor / Viewer', () => {
     refreshSchema.mockResolvedValue(res({ changed: true, message: 'Schema updated', last_synced_at: new Date().toISOString(), schema_table_count: 5 }));
     renderPage(<ConnectionPage />);
     await screen.findByText('Sales Demo');
+    toggleDetails('Sales Demo');
     fireEvent.click(within(cardFor('Sales Demo')).getByRole('button', { name: 'Refresh schema' }));
     expect(await screen.findByTestId('toast')).toHaveTextContent('Schema updated — 5 tables');
   });
@@ -170,6 +193,8 @@ describe('ConnectionPage — Editor / Viewer', () => {
     await screen.findByText('Sales Demo');
     const card = within(cardFor('Sales Demo'));
     expect(card.getByRole('link', { name: 'View schema' })).toBeInTheDocument();
+    toggleDetails('Sales Demo');
+    expect(card.getByText('Host and port')).toBeVisible();
     for (const name of ['Refresh schema', 'Edit', 'Delete']) {
       expect(card.queryByRole('button', { name })).not.toBeInTheDocument();
     }

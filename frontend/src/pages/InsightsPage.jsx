@@ -1,5 +1,5 @@
 import Icon from '../components/shared/Icon';
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth, PERMISSIONS, ROLES } from '../context/AuthContext';
 import { getInsights, deleteInsight } from '../services/insightService';
@@ -24,7 +24,22 @@ const CHART_META = {
   table: { label: 'Table', icon: 'chart' },
 };
 
+function readOrder(key) {
+  try {
+    const order = JSON.parse(localStorage.getItem(key));
+    return Array.isArray(order) ? order.filter(id => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 export default function InsightsPage() {
+  const { user } = useAuth();
+  const key = JSON.stringify(['ds-insight-order', user?.workspace_id, user?.id]);
+  return <InsightBoard key={key} storageKey={key} />;
+}
+
+function InsightBoard({ storageKey }) {
   const { user, can } = useAuth();
   const canPin = can(PERMISSIONS.INSIGHTS_PIN);
   const canAsk = can(PERMISSIONS.QUERY_ASK);
@@ -34,6 +49,11 @@ export default function InsightsPage() {
   const [loading, setLoading]     = useState(true);
   const [error, setError]         = useState('');
   const [search, setSearch]       = useState('');
+  const [order, setOrder] = useState(() => readOrder(storageKey));
+  const [arranging, setArranging] = useState(false);
+  const [dropTarget, setDropTarget] = useState(null);
+  const [announcement, setAnnouncement] = useState('');
+  const draggedId = useRef(null);
   const [deleting, setDeleting]   = useState(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState('');
@@ -58,12 +78,40 @@ export default function InsightsPage() {
   const canDelete = (insight) =>
     canPin && (user?.role === ROLES.ADMIN || insight.created_by === user?.id);
 
+  const ordered = useMemo(() => {
+    const rank = new Map(order.map((id, index) => [id, index]));
+    return [...insights].sort((a, b) =>
+      (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity) || 0);
+  }, [insights, order]);
+
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return insights;
-    return insights.filter(i =>
+    if (!q) return ordered;
+    return ordered.filter(i =>
       [i.title, i.question, i.created_by_name].some(v => String(v || '').toLowerCase().includes(q)));
-  }, [insights, search]);
+  }, [ordered, search]);
+
+  const moveInsight = (id, targetId) => {
+    const ids = ordered.map(insight => insight.id);
+    const from = ids.indexOf(id);
+    const to = ids.indexOf(targetId);
+    if (from < 0 || to < 0 || from === to) return;
+    ids.splice(from, 1);
+    ids.splice(to, 0, id);
+    setOrder(ids);
+    const message = `${ordered[from].title} moved to position ${to + 1} of ${ids.length}.`;
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(ids));
+      setAnnouncement(message);
+    } catch {
+      setAnnouncement(`${message} This browser could not save the order.`);
+    }
+  };
+
+  const endDrag = () => {
+    draggedId.current = null;
+    setDropTarget(null);
+  };
 
   const handleDelete = async () => {
     setDeleteBusy(true); setDeleteError('');
@@ -87,21 +135,37 @@ export default function InsightsPage() {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      {/* Header */}
-      <div className="page-header">
+      <header className="dashboard-header">
         <div>
-          <p className="eyebrow mb-2">Your analysis library</p><h1 className="text-2xl font-bold text-dark-100">Saved Insights</h1>
-          <p className="text-dark-400 text-sm mt-1">
-            Charts pinned by your team. Opening one re-runs its approved query on live data.
-          </p>
+          <p className="dashboard-context"><Icon name="chart" size={16} /> Analytics dashboard</p>
+          <h1>Saved Insights</h1>
+          <p>Open a saved chart to run its approved query on live data.</p>
         </div>
-        {insights.length > 0 && (
-          <input type="search" value={search} onChange={e => setSearch(e.target.value)}
-            placeholder="Search insights…" aria-label="Search insights"
-            className="w-full sm:w-64 bg-dark-800 border border-dark-600 rounded-xl px-4 py-2 text-sm text-dark-200
-                       placeholder:text-muted focus:border-primary-500 transition-all" />
-        )}
-      </div>
+        <div className="flex flex-wrap gap-2">
+          <Link to="/dashboard" className="btn-secondary">Browse dashboards</Link>
+          {canAsk && <Link to="/chat" className="btn-primary"><Icon name="chat" size={17} /> Ask a question</Link>}
+        </div>
+      </header>
+
+      {!error && insights.length > 0 && (
+        <div className="dashboard-toolbar">
+          <div>
+            <h2 className="font-semibold text-dark-100">Workspace library</h2>
+            <p className="text-xs text-muted">{visible.length} of {insights.length} insights</p>
+          </div>
+          <div className="dashboard-tools">
+            <input type="search" value={search}
+              onChange={e => { setSearch(e.target.value); setArranging(false); endDrag(); }}
+              placeholder="Search insights…" aria-label="Search insights" className="input-field" />
+            {insights.length > 1 && <button type="button" className="btn-secondary" aria-pressed={arranging}
+              disabled={!!search.trim()} onClick={() => { setArranging(!arranging); endDrag(); }}>
+              {arranging ? 'Done' : 'Reorder cards'}
+            </button>}
+          </div>
+        </div>
+      )}
+      {arranging && <p className="dashboard-hint">Drag a card by its handle, or use the move buttons. Order is saved in this browser.</p>}
+      <p className="sr-only" role="status">{announcement}</p>
 
       {error && (
         <div className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3" role="alert">
@@ -120,37 +184,67 @@ export default function InsightsPage() {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4">
-          {visible.map(insight => {
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 items-start gap-4">
+          {visible.map((insight, index) => {
             const meta = CHART_META[insight.chart_config?.type] || CHART_META.table;
             return (
-              <div key={insight.id} className="card insight-library-card group" data-testid="insight-card">
-                <Link to={`/insights/${insight.id}`} className="absolute inset-0 rounded-2xl" aria-label={`Open ${insight.title}`} />
-                <div className="flex items-start justify-between gap-3">
-                  <h3 className="font-semibold text-dark-100 [overflow-wrap:anywhere] min-w-0 group-hover:text-primary-400 transition-colors">
-                    {insight.title}
-                  </h3>
-                  <span className="text-[11px] text-muted inline-flex items-center gap-1.5 flex-shrink-0">
-                    <Icon name={meta.icon} size={14} className="inline" /> {meta.label}
+              <article key={insight.id}
+                className={`card insight-library-card group ${dropTarget === insight.id ? 'insight-drop-target' : ''}`}
+                data-testid="insight-card"
+                onDragOver={arranging ? event => {
+                  if (!draggedId.current) return;
+                  event.preventDefault();
+                  setDropTarget(insight.id);
+                } : undefined}
+                onDrop={arranging ? event => {
+                  if (!draggedId.current) return;
+                  event.preventDefault();
+                  moveInsight(draggedId.current, insight.id);
+                  endDrag();
+                } : undefined}>
+                <div className="insight-card-top">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted">
+                    <Icon name={meta.icon} size={16} className="text-primary-300" /> {meta.label}
                   </span>
+                  {arranging && <div className="insight-sort-actions">
+                    <span className="insight-grip" draggable aria-hidden="true"
+                      onDragStart={event => {
+                        draggedId.current = insight.id;
+                        event.dataTransfer.effectAllowed = 'move';
+                        event.dataTransfer.setData('text/plain', 'saved-insight');
+                      }} onDragEnd={endDrag}>⠿</span>
+                    <button type="button" className="icon-button" disabled={index === 0}
+                      aria-label={`Move ${insight.title} earlier`}
+                      onClick={() => moveInsight(insight.id, visible[index - 1].id)}>↑</button>
+                    <button type="button" className="icon-button" disabled={index === visible.length - 1}
+                      aria-label={`Move ${insight.title} later`}
+                      onClick={() => moveInsight(insight.id, visible[index + 1].id)}>↓</button>
+                  </div>}
                 </div>
-                {insight.question && (
-                  <p className="text-sm text-dark-400 line-clamp-2">“{insight.question}”</p>
-                )}
-                <div className="insight-card-footer">
-                  <div>
-                    <p>by <span className="text-dark-300">{insight.created_by_name || 'Unknown'}</span> · {formatDay(insight.created_at)}</p>
-                    {connNames[insight.connection_id] && <p className="mt-0.5">on {connNames[insight.connection_id]}</p>}
+                <h3 className="font-semibold text-dark-100 [overflow-wrap:anywhere]">
+                  <Link to={`/insights/${insight.id}`} aria-label={`Open ${insight.title}`}>{insight.title}</Link>
+                </h3>
+                <details className="insight-card-details">
+                  <summary aria-label={`Details for ${insight.title}`}>
+                    Details <Icon name="chevronDown" size={15} />
+                  </summary>
+                  <div className="insight-card-footer">
+                    {insight.question && <p className="text-sm text-dark-300">“{insight.question}”</p>}
+                    <div className="flex flex-wrap items-end justify-between gap-2">
+                      <div>
+                        <p>by <span className="text-dark-300">{insight.created_by_name || 'Unknown'}</span> · {formatDay(insight.created_at)}</p>
+                        {connNames[insight.connection_id] && <p className="mt-0.5">on {connNames[insight.connection_id]}</p>}
+                      </div>
+                      {canDelete(insight) && (
+                        <button type="button" onClick={() => { setDeleteError(''); setDeleting(insight); }}
+                          className="connection-action text-red-400">
+                          Delete
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  {canDelete(insight) && (
-                    <button type="button" onClick={() => { setDeleteError(''); setDeleting(insight); }}
-                      className="relative z-10 text-xs px-2.5 py-1 rounded-lg border text-muted border-dark-700
-                                 hover:text-red-400 hover:border-red-500/20 transition-all">
-                      Delete
-                    </button>
-                  )}
-                </div>
-              </div>
+                </details>
+              </article>
             );
           })}
           {visible.length === 0 && (

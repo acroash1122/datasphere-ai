@@ -24,6 +24,7 @@ export default function ConnectionPage() {
   const canAsk     = can(PERMISSIONS.QUERY_ASK);
 
   const [connections, setConnections] = useState([]);
+  const [search, setSearch] = useState('');
   const [loading, setLoading]   = useState(true);
   const [loadError, setLoadError] = useState('');
 
@@ -136,6 +137,11 @@ export default function ConnectionPage() {
     }
   };
 
+  const query = search.trim().toLowerCase();
+  const visible = connections.filter(conn =>
+    [conn.connection_name, conn.database_name, conn.host, conn.db_type].some(value =>
+      value?.toLowerCase().includes(query)));
+
   if (loading) return (
     <div className="flex items-center justify-center h-96">
       <LoadingSpinner size="lg" text="Loading connections..." />
@@ -147,10 +153,10 @@ export default function ConnectionPage() {
       {/* Header */}
       <div className="page-header">
         <div>
-          <p className="eyebrow mb-2">Data sources</p><h1 className="text-2xl font-bold text-dark-100">Database Connections</h1>
+          <h1 className="text-2xl font-bold text-dark-100">Database Connections</h1>
           <p className="text-dark-400 text-sm mt-1">
             {canManage
-              ? 'Connect PostgreSQL databases for your whole workspace'
+              ? 'Connect PostgreSQL and MongoDB databases for your workspace'
               : 'Databases shared with your workspace'}
           </p>
         </div>
@@ -195,6 +201,14 @@ export default function ConnectionPage() {
         </div>
       )}
 
+      {!showForm && connections.length > 0 && (
+        <div className="dashboard-toolbar">
+          <p className="text-sm text-muted">{visible.length} of {connections.length} data sources</p>
+          <input type="search" aria-label="Search connections" placeholder="Search connections…"
+            className="input-field sm:max-w-xs" value={search} onChange={event => setSearch(event.target.value)} />
+        </div>
+      )}
+
       {/* Connection cards */}
       {!loadError && connections.length === 0 ? (
         <div className="card text-center py-16">
@@ -202,13 +216,14 @@ export default function ConnectionPage() {
           <h3 className="text-lg font-semibold text-dark-200 mb-2">No connections yet</h3>
           <p className="text-dark-400 text-sm">
             {canManage
-              ? 'Add your first PostgreSQL connection to start querying with AI'
+              ? 'Add a PostgreSQL or MongoDB connection to ask questions about your data.'
               : 'Your workspace Administrator has not connected a database yet.'}
           </p>
         </div>
       ) : (
         <div className="connection-list">
-          {connections.map(conn => (
+          {visible.length === 0 && connections.length > 0 && <p className="empty-state col-span-full">No connections match your search.</p>}
+          {visible.map(conn => (
             <ConnectionCard key={conn.id} conn={conn}
               canManage={canManage} canRefresh={canRefresh} canAsk={canAsk}
               refreshing={refreshingId === conn.id}

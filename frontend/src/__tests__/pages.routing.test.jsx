@@ -1,3 +1,4 @@
+import { restoreTheme } from '../lib/theme';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, fireEvent, waitFor, within, render, configure } from '@testing-library/react';
 import { MemoryRouter, useNavigate } from 'react-router-dom';
@@ -6,6 +7,14 @@ import RegisterPage from '../pages/RegisterPage';
 import LoginPage from '../pages/LoginPage';
 import { renderApp, signIn, res, apiError, LocationProbe, USERS, fakeToken, ROUTER_FUTURE } from './pages.helpers';
 
+vi.mock('../services/dashboardService', () => ({
+  getDashboards: vi.fn().mockResolvedValue({ data: { dashboards: [] } }),
+  getDashboard: vi.fn(),
+  createDashboard: vi.fn(),
+  addDashboardChart: vi.fn(),
+  removeDashboardChart: vi.fn(),
+  saveDashboardLayout: vi.fn(),
+}));
 vi.mock('../services/authService', () => ({ registerUser: vi.fn(), loginUser: vi.fn() }));
 vi.mock('../services/modelService', () => ({ getModelStatus: vi.fn().mockResolvedValue({ data: { state: 'ready', model_loaded: true } }) }));
 vi.mock('../services/invitationService', () => ({ getInvitations: vi.fn().mockResolvedValue({ data: { invitations: [], total: 0 } }) }));
@@ -27,6 +36,7 @@ import { getConnections } from '../services/connectionService';
 import { getInsights } from '../services/insightService';
 import { getUsers } from '../services/userService';
 import { getAuditEvents } from '../services/auditService';
+import { addDashboardChart, createDashboard, getDashboard, removeDashboardChart, saveDashboardLayout } from '../services/dashboardService';
 import api from '../services/api';
 
 beforeEach(() => {
@@ -35,7 +45,7 @@ beforeEach(() => {
   getUsers.mockResolvedValue(res({ users: [] }));
   getAuditEvents.mockResolvedValue(res({ events: [], total: 0, page: 1, limit: 50 }));
 });
-afterEach(() => { localStorage.clear(); vi.clearAllMocks(); });
+afterEach(() => { sessionStorage.clear(); localStorage.clear(); vi.clearAllMocks(); });
 
 // Lazy routes + a shared, busy dev machine: give page tests headroom
 vi.setConfig({ testTimeout: 20_000 });
@@ -50,6 +60,27 @@ function HistoryBack() {
 }
 
 describe('routing + permission guards', () => {
+  it('switches themes and restores the saved selection', () => {
+    signIn('admin');
+    renderApp('/connections');
+    const root = document.documentElement;
+    const toggle = screen.getByRole('button', { name: 'Dark mode' });
+    try {
+      expect(toggle).toHaveAttribute('aria-pressed', 'false');
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute('aria-pressed', 'true');
+      expect(root.dataset.theme).toBe('dark');
+      delete root.dataset.theme;
+      restoreTheme();
+      expect(root.dataset.theme).toBe('dark');
+      fireEvent.click(toggle);
+      expect(root.dataset.theme).toBe('light');
+      expect(localStorage.getItem('ds-theme')).toBe('light');
+    } finally {
+      delete root.dataset.theme;
+    }
+  });
+
   it('logout clears the session and browser back cannot reopen a protected page', async () => {
     signIn('editor');
     renderApp('/chat', <HistoryBack />);
@@ -76,11 +107,11 @@ describe('routing + permission guards', () => {
     expect(localStorage.getItem('ds_token')).toBeNull();
   });
 
-  it('Viewer: sidebar shows Connections + Saved Insights; /chat redirects to /insights', async () => {
+  it('Viewer: sidebar shows Connections + Dashboard; /chat redirects to /insights', async () => {
     signIn('viewer');
     renderApp('/chat');
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/insights$/));
-    expect(navLabels()).toEqual(['Connections', 'Saved Insights']);
+    expect(navLabels()).toEqual(['Connections', 'Dashboard']);
     expect(screen.getByTestId('workspace-name')).toHaveTextContent('Acme Workspace');
     expect(screen.getByTestId('role-badge')).toHaveTextContent('Viewer');
   });
@@ -94,27 +125,102 @@ describe('routing + permission guards', () => {
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/insights$/));
   });
 
-  it('Editor: AI Chat + Saved Insights, no Users / Audit', async () => {
+  it('Editor: AI Chat + Dashboard, no Users / Audit', async () => {
     signIn('editor');
     renderApp('/users');
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/chat$/));
-    expect(navLabels()).toEqual(['Connections', 'AI Chat', 'Saved Insights']);
+    expect(navLabels()).toEqual(['Connections', 'AI Chat', 'Dashboard']);
   });
 
   it('Admin sees every section and can open the audit log', async () => {
     signIn('admin');
     renderApp('/audit');
     expect(await screen.findByRole('heading', { name: 'Audit Log' })).toBeInTheDocument();
-    expect(navLabels()).toEqual(['Connections', 'AI Chat', 'Saved Insights', 'Users', 'Audit Log']);
+    expect(navLabels()).toEqual(['Connections', 'AI Chat', 'Dashboard', 'Users', 'Audit Log']);
     expect(screen.getByTestId('role-badge')).toHaveTextContent('Administrator');
   });
 
-  it('redirects the old /dashboard placeholder to /insights', async () => {
-    signIn('admin');
+  it('lets a Viewer open the dashboard library without a create action', async () => {
+    signIn('viewer');
     renderApp('/dashboard');
-    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/insights$/));
-    expect(await screen.findByRole('heading', { name: 'Saved Insights' })).toBeInTheDocument();
-    expect(screen.queryByText(/Coming Soon/i)).not.toBeInTheDocument();
+    expect(await screen.findByText('No dashboards yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New dashboard' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Saved Insights' })).toHaveAttribute('href', '/insights');
+  });
+
+  it('creates a dashboard for the selected connection and opens its saved detail route', async () => {
+    signIn('editor');
+    getConnections.mockResolvedValue(res({ connections: [{ id: 'c1', connection_name: 'Sales database', db_type: 'postgresql' }] }));
+    const dashboard = { id: 'd1', name: 'Monthly sales', connection_id: 'c1', connection: { name: 'Sales database' } };
+    createDashboard.mockResolvedValue(res({ dashboard }));
+    getDashboard.mockResolvedValue(res({ dashboard }));
+    renderApp('/dashboard');
+    fireEvent.click(await screen.findByRole('button', { name: 'New dashboard' }));
+    await screen.findByRole('option', { name: 'Sales database (PostgreSQL)' });
+    fireEvent.change(screen.getByLabelText('Dashboard name'), { target: { value: dashboard.name } });
+    fireEvent.change(screen.getByLabelText('Database connection'), { target: { value: 'c1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create dashboard' }));
+    expect(await screen.findByRole('heading', { name: dashboard.name })).toBeInTheDocument();
+    expect(createDashboard).toHaveBeenCalledWith({ name: dashboard.name, connection_id: 'c1' });
+    expect(getDashboard).toHaveBeenCalledWith('d1');
+  });
+
+  it('offers charts from the bound connection and adds a saved chart', async () => {
+    signIn('editor');
+    const chart = { id: 'i1', title: 'Revenue' };
+    getDashboard.mockResolvedValue(res({ dashboard: {
+      id: 'd1', name: 'Monthly sales', connection_id: 'c1',
+      connection: { name: 'Sales database', type: 'postgresql' }, can_edit: true, charts: [],
+    } }));
+    getInsights.mockResolvedValue(res({ insights: [
+      { ...chart, connection_id: 'c1' }, { id: 'i2', title: 'Other data', connection_id: 'c2' },
+    ] }));
+    addDashboardChart.mockResolvedValue(res({ charts: [chart] }));
+    renderApp('/dashboard/d1');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add saved chart' }));
+    expect(await screen.findByRole('option', { name: 'Revenue' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Other data' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Saved chart'), { target: { value: 'i1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add chart' }));
+    expect(await screen.findByRole('link', { name: 'Revenue' })).toHaveAttribute('href', '/insights/i1');
+    expect(addDashboardChart).toHaveBeenCalledWith('d1', 'i1');
+  });
+
+  it('confirms removal before unlinking the card', async () => {
+    signIn('editor');
+    getDashboard.mockResolvedValue(res({ dashboard: {
+      id: 'd1', name: 'Sales', connection: { type: 'mongodb' }, can_edit: true,
+      charts: [{ id: 'i1', title: 'Revenue' }],
+    } }));
+    removeDashboardChart.mockResolvedValue(res({ charts: [] }));
+    renderApp('/dashboard/d1');
+    fireEvent.click(await screen.findByLabelText('Actions for Revenue'));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from dashboard' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(removeDashboardChart).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText('Actions for Revenue'));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from dashboard' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove chart' }));
+    expect(await screen.findByText('No charts on this dashboard yet.')).toBeInTheDocument();
+    expect(removeDashboardChart).toHaveBeenCalledWith('d1', 'i1');
+  });
+
+  it('saves the new chart order and width together', async () => {
+    signIn('editor');
+    const first = { id: 'i1', title: 'Revenue', width: 1 };
+    const second = { id: 'i2', title: 'Orders', width: 1 };
+    getDashboard.mockResolvedValue(res({ dashboard: {
+      id: 'd1', name: 'Monthly sales', connection: { type: 'postgresql' }, can_edit: true,
+      charts: [first, second],
+    } }));
+    saveDashboardLayout.mockResolvedValue(res({ charts: [{ ...second, width: 2 }, first] }));
+    renderApp('/dashboard/d1');
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit layout' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move Orders earlier' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Set Orders to full width' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save layout' }));
+    expect(await screen.findByText('Layout saved.')).toBeInTheDocument();
+    expect(saveDashboardLayout).toHaveBeenCalledWith('d1', [{ id: 'i2', width: 2 }, { id: 'i1', width: 1 }]);
   });
 
   it.each([
@@ -155,7 +261,19 @@ describe('LoginPage', () => {
     fireEvent.change(container.querySelector('input[name=password]'), { target: { value: 'secret123' } });
     fireEvent.click(screen.getByRole('button', { name: 'Sign In' }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/chat'));
-    expect(JSON.parse(localStorage.getItem('ds_user')).workspace_name).toBe('Acme Workspace');
+    expect(JSON.parse(sessionStorage.getItem('ds_user')).workspace_name).toBe('Acme Workspace');
+  });
+
+  it('persists the session only when Remember me is selected', async () => {
+    loginUser.mockResolvedValue(res({ token: fakeToken(), user: USERS.editor }));
+    renderLogin();
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'editor@acme.test' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret123' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /Remember me/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign In' }));
+    await waitFor(() => expect(localStorage.getItem('ds_token')).toBeTruthy());
+    expect(sessionStorage.getItem('ds_token')).toBeNull();
+    expect(loginUser).toHaveBeenCalledWith({ email: 'editor@acme.test', password: 'secret123', remember: true });
   });
 
   it('shows the server error on bad credentials', async () => {

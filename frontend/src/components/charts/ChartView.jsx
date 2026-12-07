@@ -23,18 +23,18 @@ import ChartTypePicker from './ChartTypePicker';
 // Categorical palette, dark-surface steps, in fixed order (never cycled).
 // Slot order is the colour-blind-safety mechanism — don't reorder.
 export const SERIES_COLORS = [
-  '#54bfa4', '#d99560', '#8a9bdf', '#c9b36b',
+  '#61d5bc', '#d99560', '#8a9bdf', '#c9b36b',
   '#d55181', '#008300', '#9085e9', '#e66767',
 ];
 const OTHER_COLOR = '#64748b'; // dark-500: the folded "Other" slice
 
 // Recessive axes/grid + text tokens (tailwind dark-* scale).
-const AXIS = { stroke: '#4e6067', tick: { fill: '#a4b1b5', fontSize: 11 } };
-const GRID = '#334247';
+const AXIS = { stroke: 'var(--control-border)', tick: { fill: 'var(--text-muted)', fontSize: 11 } };
+const GRID = 'var(--border)';
 const TOOLTIP_PROPS = {
-  contentStyle: { background: '#182125', border: '1px solid #52666e', borderRadius: 7, fontSize: 12 },
-  labelStyle: { color: '#edf1f1', fontWeight: 600 },
-  itemStyle: { color: '#c1cdcf' },
+  contentStyle: { background: 'var(--surface-raised)', border: '1px solid var(--control-border)', borderRadius: 7, fontSize: 12 },
+  labelStyle: { color: 'var(--text)', fontWeight: 600 },
+  itemStyle: { color: 'var(--text-muted)' },
   cursor: { fill: 'rgba(148, 163, 184, 0.08)' },
 };
 
@@ -176,7 +176,7 @@ function PieBody({ chart, rows }) {
     <ResponsiveContainer width="100%" height={300}>
       <PieChart>
         <Pie data={data} dataKey="value" nameKey="name" innerRadius="45%" outerRadius="75%"
-          paddingAngle={1} stroke="#1e293b" strokeWidth={2} isAnimationActive={false}
+          paddingAngle={1} stroke="var(--surface)" strokeWidth={2} isAnimationActive={false}
           label={({ percent }) => `${Math.round(percent * 100)}%`}
           labelLine={{ stroke: '#475569' }}>
           {data.map((d, n) => <Cell key={d.name} fill={d.other ? OTHER_COLOR : SERIES_COLORS[n]} />)}

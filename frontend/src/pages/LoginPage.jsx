@@ -1,3 +1,4 @@
+import GoogleSignIn from '../components/auth/GoogleSignIn';
 import AuthFrame from '../components/shared/AuthFrame';
 import Icon from '../components/shared/Icon';
 import { useState } from 'react';
@@ -9,6 +10,7 @@ import PasswordInput from '../components/auth/PasswordInput';
 
 export default function LoginPage() {
   const [form, setForm] = useState({ email: '', password: '' });
+  const [remember, setRemember] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
@@ -21,8 +23,8 @@ export default function LoginPage() {
     setError('');
     setLoading(true);
     try {
-      const { data } = await loginUser(form);
-      login(data.user, data.token);
+      const { data } = await loginUser(remember ? { ...form, remember: true } : form);
+      login(data.user, data.token, remember);
       navigate(homePathFor(data.user.role), { replace: true });
     } catch (err) {
       setError(errorMessage(err, 'Login failed. Please try again.'));
@@ -73,6 +75,12 @@ export default function LoginPage() {
                      placeholder="Enter your password" />
             </div>
 
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <label className="inline-flex items-center gap-2"><input type="checkbox" checked={remember}
+                onChange={event => setRemember(event.target.checked)} /> Remember me for 7 days</label>
+              <Link to="/forgot-password" className="text-primary-300 font-medium">Forgot password?</Link>
+            </div>
+
             <button type="submit" disabled={loading}
                     className="w-full btn-primary py-3 text-base disabled:opacity-50
                                disabled:cursor-not-allowed">
@@ -85,6 +93,7 @@ export default function LoginPage() {
               ) : 'Sign In'}
             </button>
           </form>
+          <GoogleSignIn remember={remember} />
 
           <p className="text-center text-sm text-dark-400 mt-6">
             Don't have an account?{' '}

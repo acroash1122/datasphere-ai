@@ -50,6 +50,7 @@ app.use('/api/users',       userRoutes);
 app.use('/api/invitations', require('./routes/invitation.routes'));
 app.use('/api/connections', connectionRoutes);
 app.use('/api/insights',    insightRoutes);
+app.use('/api/dashboards', require('./routes/dashboard.routes'));
 app.use('/api/audit',       auditRoutes);
 app.use('/api/conversations', require('./routes/conversation.routes'));
 app.use('/api',             askRoutes);         // POST /api/ask, POST /api/queries/:traceId/rerun

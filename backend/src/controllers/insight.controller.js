@@ -2,7 +2,7 @@ const { validationResult } = require('express-validator');
 const logger               = require('../config/logger');
 const { SavedInsight, User, DatabaseConnection } = require('../models');
 const audit                = require('../services/audit.service');
-const { findApproved, findQuestion } = require('./ask.controller');
+const { findApproved, findExecutedMongo, findQuestion } = require('./ask.controller');
 const { isUuid }           = require('../utils/uuid');
 const { canAccessTrace }   = require('../services/conversation.service');
 
@@ -115,14 +115,17 @@ exports.createInsight = async (req, res) => {
       return res.status(404).json({ error: 'No approved query found for this trace.' });
     }
 
-    const validated = await findApproved(trace_id, workspaceId);
+    const approved = await findApproved(trace_id, workspaceId);
+    const validated = approved ?? await findExecutedMongo(trace_id, workspaceId);
     if (!validated) {
       return res.status(404).json({ error: 'No approved query found for this trace.' });
     }
     const conn = validated.connection_id && await DatabaseConnection.findOne({
       where: { id: validated.connection_id, workspace_id: workspaceId },
     });
-    if (!conn) return res.status(404).json({ error: 'Connection not found' });
+    if (!conn || conn.db_type !== (approved ? 'postgresql' : 'mongodb')) {
+      return res.status(404).json({ error: 'Connection not found' });
+    }
 
     const created = await SavedInsight.create({
       workspace_id:  workspaceId,

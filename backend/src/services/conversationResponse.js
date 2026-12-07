@@ -45,6 +45,7 @@ function toEnvelope(response, context) {
     clarify_message: response.clarify_message ?? null,
     ...(response.error_code ? { error_code: response.error_code } : {}),
     suggest_refresh: Boolean(response.suggest_refresh),
+    ...(typeof response.can_pin === 'boolean' ? { can_pin: response.can_pin } : {}),
     result: snapshot(response.result),
     execution: {
       connection_id: context.connection_id, database_type: context.database_type,
@@ -69,6 +70,7 @@ function toPublicResponse(envelope) {
     ...envelope.analysis, clarify_message: envelope.clarify_message,
     ...(envelope.error_code ? { error_code: envelope.error_code } : {}),
     suggest_refresh: envelope.suggest_refresh, ...envelope.trace,
+    ...(typeof envelope.can_pin === 'boolean' ? { can_pin: envelope.can_pin } : {}),
     ...(result ? { result: {
       ...result, rowCount: result.row_count, durationMs: result.duration_ms,
     } } : {}),

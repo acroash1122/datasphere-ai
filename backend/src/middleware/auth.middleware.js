@@ -43,6 +43,10 @@ module.exports = async function authMiddleware(req, res, next) {
       return res.status(403).json({ error: 'Your account has been suspended. Contact your Administrator.' });
     }
 
+    if ((decoded.auth_version ?? 0) !== user.auth_version) {
+      return res.status(401).json({ error: 'Session expired. Please log in again.' });
+    }
+
     // 3. Attach a clean user object used by rbac middleware and controllers
     req.user = {
       id:          user.id,

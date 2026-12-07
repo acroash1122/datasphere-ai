@@ -110,8 +110,9 @@ export default function SchemaPage() {
               {count} {count === 1 ? 'collection' : 'collections'} · last synced {timeAgo(lastSynced)}
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Link to="/connections" className="btn-secondary">← Back</Link>
+            {canAsk && <Link to={`/chat?connection=${id}`} className="btn-primary">Query with AI</Link>}
             {canRefresh && (
               <button type="button" onClick={handleRefresh} disabled={refreshing} className="btn-secondary disabled:opacity-50">
                 {refreshing ? 'Refreshing...' : 'Refresh schema'}

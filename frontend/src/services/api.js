@@ -1,3 +1,4 @@
+import { clearStoredSession, sessionStorageForRead } from '../lib/authStorage';
 import axios from 'axios';
 
 const api = axios.create({
@@ -7,7 +8,7 @@ const api = axios.create({
 
 // Attach JWT token to every request
 api.interceptors.request.use(config => {
-  const token = localStorage.getItem('ds_token');
+  const token = sessionStorageForRead().getItem('ds_token');
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
@@ -23,8 +24,7 @@ api.interceptors.response.use(
     const url = error.config?.url || '';
     const isAuthCall = url.startsWith('/auth/');
     if (error.response?.status === 401 && !isAuthCall) {
-      localStorage.removeItem('ds_token');
-      localStorage.removeItem('ds_user');
+      clearStoredSession();
       if (window.location.pathname !== '/login') window.location.href = '/login';
     }
     return Promise.reject(error);

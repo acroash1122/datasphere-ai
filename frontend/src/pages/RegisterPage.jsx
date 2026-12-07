@@ -1,3 +1,4 @@
+import GoogleSignIn from '../components/auth/GoogleSignIn';
 import AuthFrame from '../components/shared/AuthFrame';
 import Icon from '../components/shared/Icon';
 import { useState } from 'react';
@@ -114,6 +115,7 @@ export default function RegisterPage() {
               ) : 'Create Workspace'}
             </button>
           </form>
+          <GoogleSignIn />
 
           {/* Role legend */}
           <div className="border-t border-dark-700/50 pt-4 space-y-2">

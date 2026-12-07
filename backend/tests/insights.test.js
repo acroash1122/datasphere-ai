@@ -5,6 +5,10 @@
  * The AI service is mocked.
  */
 jest.mock('../src/services/aiPipeline.service', () => ({ callAIPipeline: jest.fn() }));
+jest.mock("../src/services/mongoConnection", () => ({
+  ...jest.requireActual("../src/services/mongoConnection"),
+  countMongoDocuments: jest.fn().mockResolvedValue(12),
+}));
 
 const request  = require('supertest');
 const app      = require('../src/app');
@@ -184,4 +188,33 @@ describe('delete', () => {
     expect(res.status).toBe(200);
     expect(res.body.insight).toMatchObject({ created_by: null, created_by_name: null, question: 'seeded question' });
   });
+});
+
+test('a saved MongoDB chart reruns its recorded plan on the dashboard connection', async () => {
+  const { SchemaCache } = require('../src/models');
+  const mongo = await createConnection({
+    workspace_id: ws.id, created_by: editor.id, withSchema: false,
+    overrides: { db_type: 'mongodb' },
+  });
+  const schema = await SchemaCache.create({
+    connection_id: mongo.id, schema_json: { collections: [{ name: 'orders', fields: [] }] },
+    schema_hash: 'mongo-test',
+  });
+  const ask = await request(app).post('/api/ask').set(as(editor))
+    .send({ question: 'How many orders are there?', connection_id: mongo.id });
+  expect(ask.body).toMatchObject({ status: 'EXECUTED', result: { rows: [[12]] } });
+  const pinned = await pin(editor, { title: 'Mongo orders', trace_id: ask.body.trace_id, chart_config: { type: 'kpi' } });
+  expect(pinned.status).toBe(201);
+  const board = await request(app).post('/api/dashboards').set(as(editor))
+    .send({ name: 'Mongo orders', connection_id: mongo.id });
+  expect(board.status).toBe(201);
+  const added = await request(app).post('/api/dashboards/' + board.body.dashboard.id + '/charts')
+    .set(as(editor)).send({ insight_id: pinned.body.insight.id });
+  expect(added.status).toBe(200);
+  const rerun = () => request(app).post('/api/queries/' + ask.body.trace_id + '/rerun')
+    .set(as(viewer)).send({ query: { collection: 'ignored' } });
+  expect((await rerun()).body).toMatchObject({ status: 'EXECUTED', result: { rows: [[12]] } });
+  expect(require('../src/services/mongoConnection').countMongoDocuments.mock.calls.at(-1)[1]).toBe('orders');
+  await schema.update({ schema_json: { collections: [] } });
+  expect((await rerun()).body).toMatchObject({ status: 'EXEC_FAILED', suggest_refresh: true });
 });

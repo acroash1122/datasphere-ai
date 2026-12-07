@@ -48,7 +48,10 @@ UserInvitation.belongsTo(Workspace, { foreignKey: 'workspace_id', as: 'Workspace
 UserInvitation.belongsTo(Role, { foreignKey: 'role_id', as: 'Role' });
 UserInvitation.belongsTo(User, { foreignKey: 'invited_by', as: 'Inviter', onDelete: 'SET NULL' });
 
+const Dashboard = require('./Dashboard');
+Dashboard.belongsTo(DatabaseConnection, { foreignKey: 'connection_id', as: 'Connection' });
+
 module.exports = {
   sequelize, Role, Workspace, User, DatabaseConnection, SchemaCache, AuditEvent, SavedInsight,
-  Conversation, ConversationTurn, UserInvitation,
+  Conversation, ConversationTurn, UserInvitation, Dashboard,
 };

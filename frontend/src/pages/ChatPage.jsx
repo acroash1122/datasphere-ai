@@ -340,7 +340,7 @@ export default function ChatPage() {
             {conversation ? conversation.title : 'Ask a question. Explore the answer.'}
           </p>
         </div>
-        <span className="inline-flex items-center gap-1.5 text-[11px] text-muted"><Icon name="shield" size={14} />Read-only questions</span>
+        <Link to="/insights" className="btn-secondary"><Icon name="bookmark" size={16} /> Dashboard</Link>
       </div>
       <div className="chat-connection-strip">
         <div className="chat-connection-picker">
@@ -417,7 +417,7 @@ export default function ChatPage() {
                   response={msg.response}
                   initialChart={msg.chartConfig}
                   onChartChange={chart => updateChart(msg.turnId, chart)}
-                  onPin={canPin && activeConnection?.db_type !== 'mongodb' ? handlePin : undefined}
+                  onPin={canPin && (msg.response.can_pin ?? (activeConnection?.db_type !== 'mongodb' || msg.response.query?.language === 'mongodb')) ? handlePin : undefined}
                   onRefreshSchema={canRefresh ? handleRefreshSchema(msg.connectionId) : undefined}
                 />
               </div>

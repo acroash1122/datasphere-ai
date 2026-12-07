@@ -1,5 +1,5 @@
 const express    = require('express');
-const { body }   = require('express-validator');
+const { body, validationResult }   = require('express-validator');
 const controller = require('../controllers/auth.controller');
 const { authLimiter }     = require('../middleware/rateLimits');
 const { NORMALIZE_EMAIL } = require('../utils/email');
@@ -15,6 +15,32 @@ router.post('/invitations/accept', invitationPublicLimiter,
   body('password').isString().bail().isLength({ min: 8 }).withMessage('Password must be at least 8 characters')
     .custom(password => Buffer.byteLength(password, 'utf8') <= 72).withMessage('Password must be at most 72 UTF-8 bytes'),
   invitations.accept);
+
+const google = require('../controllers/googleAuth.controller');
+const reset = require('../controllers/passwordReset.controller');
+const requireAuth = require('../middleware/auth.middleware');
+const validate = (req, res, next) => {
+  const errors = validationResult(req);
+  return errors.isEmpty() ? next() : res.status(422).json({ error: errors.array()[0].msg });
+};
+const googleCallback = [
+  body('code').isString().isLength({ min: 1, max: 2048 }).withMessage('Invalid Google authorization code.'),
+  body('state').isString().matches(/^(login|link)\.[A-Za-z0-9_-]{43}$/).withMessage('Invalid Google sign-in state.'),
+  validate,
+];
+router.post('/google/start', invitationPublicLimiter, google.start);
+router.post('/google/link/start', invitationPublicLimiter, requireAuth, google.start);
+router.post('/google/finish', invitationPublicLimiter, googleCallback, google.finish);
+router.post('/google/link/finish', invitationPublicLimiter, requireAuth, googleCallback, google.finish);
+
+router.post('/password-reset/request', invitationPublicLimiter,
+  body('email').trim().isEmail().isLength({ max: 255 }).withMessage('Valid email is required.').normalizeEmail(NORMALIZE_EMAIL),
+  validate, reset.request);
+router.post('/password-reset/complete', invitationPublicLimiter,
+  body('token').isString().matches(/^[A-Za-z0-9_-]{43}$/).withMessage('Invalid reset link.'),
+  body('password').isString().bail().isLength({ min: 8 }).withMessage('Use at least 8 characters.')
+    .custom(password => Buffer.byteLength(password, 'utf8') <= 72).withMessage('Password must be at most 72 UTF-8 bytes.'),
+  validate, reset.complete);
 
 // (GET /api/auth/user-count was removed — it leaked how many accounts exist.)
 

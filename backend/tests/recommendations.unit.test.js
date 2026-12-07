@@ -37,7 +37,7 @@ const get = (id = conn.id, auth = token) => {
 beforeEach(() => {
   jest.clearAllMocks();
   process.env.JWT_SECRET = 'recommendation-unit-test-secret';
-  user = { id: 'user-a', workspace_id: 'workspace-a', status: 'ACTIVE', Role: { role_name: 'ROLE_EDITOR' } };
+  user = { id: 'user-a', workspace_id: 'workspace-a', status: 'ACTIVE', auth_version: 0, Role: { role_name: 'ROLE_EDITOR' } };
   conn = { id: crypto.randomUUID(), workspace_id: user.workspace_id, db_type: 'postgresql', status: 'CONNECTED', encrypted_password: 'never-send' };
   schema = { tables: [{ name: 'instruments', row_count: 50, columns: [{ name: 'id', type: 'integer', is_primary_key: true }] }], extracted_at: 'old' };
   token = jwt.sign({ user_id: user.id, role: 'ROLE_ADMIN', workspaceId: 'ignored-jwt-workspace' }, process.env.JWT_SECRET);

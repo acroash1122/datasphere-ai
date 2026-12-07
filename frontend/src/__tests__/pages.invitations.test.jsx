@@ -23,7 +23,7 @@ beforeEach(() => {
   inspectInvitation.mockResolvedValue(res({ invitation: { ...invite, workspace_name: 'Acme Workspace' } }));
   acceptInvitation.mockResolvedValue(res({ token: 'signed-session', user: { id: 'new-user', role: 'ROLE_EDITOR', workspace_id: 'ws-1', name: 'Jane' } }));
 });
-afterEach(() => { localStorage.clear(); vi.clearAllMocks(); });
+afterEach(() => { sessionStorage.clear(); localStorage.clear(); vi.clearAllMocks(); });
 const mountAcceptance = () => renderPage(<AcceptInvitationPage />, { route: '/accept-invitation', path: `/accept-invitation#token=${TOKEN}` });
 
 describe('invitation management', () => {
@@ -93,8 +93,8 @@ describe('invitation acceptance', () => {
     fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'NewPassw0rd!' } });
     fireEvent.click(screen.getByRole('button', { name: 'Accept invitation & activate account' }));
     await waitFor(() => expect(acceptInvitation).toHaveBeenCalledWith(TOKEN, 'NewPassw0rd!'));
-    await waitFor(() => expect(localStorage.getItem('ds_token')).toBe('signed-session'));
-    expect(JSON.parse(localStorage.getItem('ds_user')).role).toBe('ROLE_EDITOR');
+    await waitFor(() => expect(sessionStorage.getItem('ds_token')).toBe('signed-session'));
+    expect(JSON.parse(sessionStorage.getItem('ds_user')).role).toBe('ROLE_EDITOR');
     expect(screen.getByTestId('location')).toHaveTextContent('/chat');
   });
   it('does not overwrite a signed-in account without signing out first', async () => {

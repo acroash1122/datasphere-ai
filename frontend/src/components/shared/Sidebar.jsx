@@ -1,8 +1,9 @@
 import { Fragment } from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth, ROLES, PERMISSIONS } from '../../context/AuthContext';
 import { ROLE_LABELS } from '../../lib/roleLabels';
 import Icon from './Icon';
+import GoogleSignIn from '../auth/GoogleSignIn';
 
 export const ROLE_BADGE = {
   [ROLES.ADMIN]: { label: ROLE_LABELS.ROLE_ADMIN, cls: 'text-amber-300 bg-amber-500/10 border-amber-500/20' },
@@ -12,7 +13,7 @@ export const ROLE_BADGE = {
 const NAV = [
   { to: '/connections', label: 'Connections', icon: 'database', permission: PERMISSIONS.CONNECTIONS_VIEW },
   { to: '/chat', label: 'AI Chat', icon: 'chat', permission: PERMISSIONS.QUERY_ASK },
-  { to: '/insights', label: 'Saved Insights', icon: 'bookmark', permission: PERMISSIONS.INSIGHTS_VIEW },
+  { to: '/insights', label: 'Dashboard', icon: 'chart', permission: PERMISSIONS.INSIGHTS_VIEW },
   { to: '/users', label: 'Users', icon: 'users', permission: PERMISSIONS.USERS_MANAGE },
   { to: '/audit', label: 'Audit Log', icon: 'shield', permission: PERMISSIONS.AUDIT_VIEW },
 ];
@@ -20,6 +21,7 @@ const NAV = [
 export default function Sidebar({ collapsed = false, onToggle, mobile = false, onNavigate }) {
   const { user, logout, can, workspaceName } = useAuth();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const handleLogout = () => { logout(); navigate('/login'); onNavigate?.(); };
   const visible = NAV.filter(item => can(item.permission));
   const badge = ROLE_BADGE[user?.role] || ROLE_BADGE[ROLES.VIEWER];
@@ -33,14 +35,19 @@ export default function Sidebar({ collapsed = false, onToggle, mobile = false, o
       <p className="text-xs text-dark-200 font-medium truncate mt-1" title={workspaceName} data-testid="workspace-name">{workspaceName || 'Your workspace'}</p>
     </div>
     <nav className="sidebar-nav" aria-label="Main">
-      {visible.map((item, index) => <Fragment key={item.to}>
-        {!collapsed && index === 0 && <span className="nav-group-label">Explore</span>}
-        {!collapsed && item.to === '/users' && <span className="nav-group-label nav-group-label-manage">Administration</span>}
-        <NavLink to={item.to} onClick={onNavigate} title={collapsed ? item.label : undefined} aria-label={collapsed ? item.label : undefined}
-          className={({ isActive }) => `sidebar-link ${isActive ? 'sidebar-link-active' : ''}`}>
-          <Icon name={item.icon} size={18} /><span className={collapsed ? 'sr-only' : ''}>{item.label}</span>
-        </NavLink>
-      </Fragment>)}
+      {visible.map((item, index) => {
+        const active = pathname === item.to || pathname.startsWith(`${item.to}/`)
+          || (item.to === '/connections' && pathname.startsWith('/schema/'));
+        return <Fragment key={item.to}>
+          {!collapsed && index === 0 && <span className="nav-group-label">Explore</span>}
+          {!collapsed && item.to === '/users' && <span className="nav-group-label nav-group-label-manage">Administration</span>}
+          <Link to={item.to} onClick={onNavigate} title={collapsed ? item.label : undefined}
+            aria-current={active ? (pathname === item.to ? 'page' : 'location') : undefined}
+            className={`sidebar-link ${active ? 'sidebar-link-active' : ''}`}>
+            <Icon name={item.icon} size={18} /><span className={collapsed ? 'sr-only' : ''}>{item.label}</span>
+          </Link>
+        </Fragment>;
+      })}
     </nav>
     <div className="sidebar-footer">
       <div className="sidebar-account">
@@ -52,6 +59,7 @@ export default function Sidebar({ collapsed = false, onToggle, mobile = false, o
         <button onClick={handleLogout} className="icon-button !w-8 !h-8" title="Sign Out" aria-label="Sign Out"><Icon name="logout" size={16} /></button>
       </div>
       <span className={`text-[11px] text-muted px-1 ${collapsed ? 'sr-only' : ''}`} data-testid="role-badge">{badge.label}</span>
+      {!collapsed && <GoogleSignIn link />}
       {!mobile && onToggle && <button type="button" onClick={onToggle} className="sidebar-collapse" aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'} aria-expanded={!collapsed}>
         <Icon name={collapsed ? 'expand' : 'collapse'} size={16} />{!collapsed && <span>Collapse navigation</span>}
       </button>}

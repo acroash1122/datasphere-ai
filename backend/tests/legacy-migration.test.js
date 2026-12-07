@@ -94,7 +94,9 @@ test('all migrations apply to a legacy users table and convert it', async () => 
   });
 
   const uniques = await q(`SELECT conname FROM pg_constraint WHERE conrelid = 'users'::regclass AND contype = 'u'`);
-  expect(uniques.map(u => u.conname)).toEqual(['users_email_key']);
+  expect(uniques.map(u => u.conname).sort()).toEqual([
+    'users_email_key', 'users_google_subject_key', 'users_password_reset_hash_key',
+  ]);
   expect((await q('SELECT count(*)::int AS n FROM users_legacy_backup'))[0].n).toBe(4);
 });
 

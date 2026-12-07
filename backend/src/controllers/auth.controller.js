@@ -74,11 +74,11 @@ const securityEvent = (user, eventType, payload) => audit.record({
 
 // ── JWT helper ────────────────────────────────────────────────────────────────
 // Payload (API_CONTRACT.md §3): { user_id, email, role, workspace_id }, 60 min.
-function issueToken(user, roleName) {
+function issueToken(user, roleName, remember = false) {
   return jwt.sign(
-    { user_id: user.id, email: user.email, role: roleName, workspace_id: user.workspace_id },
+    { user_id: user.id, email: user.email, role: roleName, workspace_id: user.workspace_id, auth_version: user.auth_version ?? 0 },
     process.env.JWT_SECRET,
-    { expiresIn: process.env.JWT_EXPIRY || '60m' }
+    { expiresIn: remember ? '7d' : (process.env.JWT_EXPIRY || '60m') }
   );
 }
 
@@ -204,7 +204,7 @@ exports.login = async (req, res) => {
     await securityEvent(user, 'LOGIN_SUCCESS', { email });
 
     const roleName = user.Role?.role_name || 'ROLE_VIEWER';
-    const token    = issueToken(user, roleName);
+    const token    = issueToken(user, roleName, req.body.remember === true);
 
     return res.status(200).json({
       token,

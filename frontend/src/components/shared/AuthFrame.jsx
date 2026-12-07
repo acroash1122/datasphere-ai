@@ -10,12 +10,15 @@ export default function AuthFrame({ children }) {
         <h2 className="text-[40px] leading-[1.15] font-semibold tracking-tight mb-5">From a question<br />to a clear answer.</h2>
         <p className="text-sm text-muted leading-7 mb-8 max-w-sm">A focused workspace for exploring your databases, asking business questions, and returning to useful insights.</p>
         <div className="max-w-sm">
-          <div className="auth-feature"><Icon name="database" size={18} className="text-primary-300 mt-1" /><div><p className="text-sm font-medium">Start with your data</p><p className="text-xs text-muted mt-1">Connect PostgreSQL and explore its schema.</p></div></div>
+          <div className="auth-feature"><Icon name="database" size={18} className="text-primary-300 mt-1" /><div><p className="text-sm font-medium">Start with your data</p><p className="text-xs text-muted mt-1">Connect PostgreSQL or MongoDB and explore its schema.</p></div></div>
           <div className="auth-feature"><Icon name="chat" size={18} className="text-primary-300 mt-1" /><div><p className="text-sm font-medium">Ask in your own words</p><p className="text-xs text-muted mt-1">Explore answers as charts and tables.</p></div></div>
-          <div className="auth-feature"><Icon name="shield" size={18} className="text-primary-300 mt-1" /><div><p className="text-sm font-medium">Keep the details in reach</p><p className="text-xs text-muted mt-1">Inspect read-only SQL and validation when needed.</p></div></div>
+          <div className="auth-feature"><Icon name="shield" size={18} className="text-primary-300 mt-1" /><div><p className="text-sm font-medium">Keep the details in reach</p><p className="text-xs text-muted mt-1">Review query details and validation when needed.</p></div></div>
         </div>
       </aside>
-      <div className="auth-panel">{children}</div>
+      <div className="auth-panel">
+        <div className="auth-mobile-brand"><span className="brand-mark"><Icon name="database" size={20} /></span>DataSphere AI</div>
+        {children}
+      </div>
     </div>
   </main>;
 }

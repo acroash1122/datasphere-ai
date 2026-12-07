@@ -1,3 +1,4 @@
+import { clearStoredSession, sessionStorageForRead } from '../lib/authStorage';
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { can as roleCan, PERMISSIONS } from '../lib/permissions';
 
@@ -39,8 +40,9 @@ function isTokenExpired(token) {
 }
 
 function readStoredSession() {
-  const token = localStorage.getItem('ds_token');
-  const saved = localStorage.getItem('ds_user');
+  const storage = sessionStorageForRead();
+  const token = storage.getItem('ds_token');
+  const saved = storage.getItem('ds_user');
   if (!token || !saved || isTokenExpired(token)) return { token: null, user: null };
   try {
     return { token, user: JSON.parse(saved) };
@@ -57,20 +59,20 @@ export function AuthProvider({ children }) {
   // Clear leftovers of an expired / corrupt session
   useEffect(() => {
     if (!token) {
-      localStorage.removeItem('ds_token');
-      localStorage.removeItem('ds_user');
+      clearStoredSession();
     }
   }, [token]);
 
-  const login = (userData, jwtToken) => {
-    localStorage.setItem('ds_token', jwtToken);
-    localStorage.setItem('ds_user',  JSON.stringify(userData));
+  const login = (userData, jwtToken, remember = false) => {
+    clearStoredSession();
+    const storage = remember ? localStorage : sessionStorage;
+    storage.setItem('ds_token', jwtToken);
+    storage.setItem('ds_user', JSON.stringify(userData));
     setSession({ user: userData, token: jwtToken });
   };
 
   const logout = () => {
-    localStorage.removeItem('ds_token');
-    localStorage.removeItem('ds_user');
+    clearStoredSession();
     setSession({ user: null, token: null });
   };
 

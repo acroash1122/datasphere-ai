@@ -32,25 +32,57 @@ beforeEach(() => {
 afterEach(() => { localStorage.clear(); vi.clearAllMocks(); });
 
 const card = title => screen.getByText(title).closest('[data-testid="insight-card"]');
+const disclosure = title => card(title).querySelector('summary');
+
 
 describe('InsightsPage', () => {
-  it('Viewer sees cards with title, question, author, date and no delete', async () => {
+  it('Viewer can reveal or hide metadata and has no delete action', async () => {
     signIn('viewer');
     renderPage(<InsightsPage />, { route: '/insights', path: '/insights' });
     expect(await screen.findByText('Revenue by region')).toBeInTheDocument();
     const c = within(card('Revenue by region'));
-    expect(c.getByText('“revenue by region”')).toBeInTheDocument();
+    expect(c.getByText('“revenue by region”')).not.toBeVisible();
+    fireEvent.click(disclosure('Revenue by region'));
+    expect(c.getByText('“revenue by region”')).toBeVisible();
     expect(c.getByText('Eli Editor')).toBeInTheDocument();
-    expect(c.getByText('on Sales Demo')).toBeInTheDocument();
+    expect(c.getByText('on Sales Demo')).toBeVisible();
+    fireEvent.click(disclosure('Revenue by region'));
+    expect(c.getByText('on Sales Demo')).not.toBeVisible();
     expect(c.getByText(/Pie/)).toBeInTheDocument();
     expect(c.getByRole('link', { name: 'Open Revenue by region' })).toHaveAttribute('href', '/insights/i-1');
     expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+  });
+
+  it('reorders by drag or move buttons and keeps the order after reopening', async () => {
+    signIn('viewer');
+    const renderBoard = () => renderPage(<InsightsPage />, { route: '/insights', path: '/insights' });
+    const first = renderBoard();
+    await screen.findByText(byEditor.title);
+    fireEvent.click(screen.getByRole('button', { name: 'Reorder cards' }));
+    const cards = screen.getAllByTestId('insight-card');
+    fireEvent.dragStart(cards[0].querySelector('[draggable="true"]'), { dataTransfer: { setData: vi.fn() } });
+    fireEvent.dragOver(cards[1]);
+    fireEvent.drop(cards[1]);
+    expect(screen.getAllByTestId('insight-card')[0]).toHaveTextContent(byAdmin.title);
+    first.unmount();
+
+    renderBoard();
+    await screen.findByText(byEditor.title);
+    expect(screen.getAllByTestId('insight-card')[0]).toHaveTextContent(byAdmin.title);
+    fireEvent.click(screen.getByRole('button', { name: 'Reorder cards' }));
+    fireEvent.click(screen.getByRole('button', { name: `Move ${byEditor.title} earlier` }));
+    expect(screen.getAllByTestId('insight-card')[0]).toHaveTextContent(byEditor.title);
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search insights' }), { target: { value: 'monthly' } });
+    expect(screen.getByRole('button', { name: 'Reorder cards' })).toBeDisabled();
+    expect(screen.getAllByTestId('insight-card')).toHaveLength(1);
   });
 
   it('Editor can delete only their own insights', async () => {
     signIn('editor');
     renderPage(<InsightsPage />, { route: '/insights', path: '/insights' });
     await screen.findByText('Revenue by region');
+    fireEvent.click(disclosure('Revenue by region'));
+    fireEvent.click(disclosure('Monthly revenue 2025'));
     expect(within(card('Revenue by region')).getByRole('button', { name: 'Delete' })).toBeInTheDocument();
     expect(within(card('Monthly revenue 2025')).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
   });
@@ -60,6 +92,7 @@ describe('InsightsPage', () => {
     deleteInsight.mockResolvedValue(res({ message: 'Insight deleted' }));
     renderPage(<InsightsPage />, { route: '/insights', path: '/insights' });
     await screen.findByText('Revenue by region');
+    fireEvent.click(disclosure('Revenue by region'));
     fireEvent.click(within(card('Revenue by region')).getByRole('button', { name: 'Delete' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete insight' }));
     await waitFor(() => expect(deleteInsight).toHaveBeenCalledWith('i-1'));

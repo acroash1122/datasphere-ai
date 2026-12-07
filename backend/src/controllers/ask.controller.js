@@ -373,84 +373,9 @@ exports.ask = async (req, res) => {
         });
       }
 
-      const started = Date.now();
-      const operation = compiled ? plan.operation : salesByRegion ? 'sumSalesByRegion' : 'countDocuments';
-      let rows;
-      try {
-        const config = {
-          host: current.host,
-          port: current.port,
-          database_name: current.database_name,
-          db_username: current.db_username,
-          password: decrypt(current.encrypted_password),
-          ssl: current.ssl,
-        };
-        if (compiled) {
-          const groups = await runMongoAggregation(config, compiled);
-          rows = plan.group_by
-            ? groups.map(({ _id, value }) => [
-                _id == null ? null : plan.time_bucket === 'month' ? _id.toISOString() : String(_id),
-                value,
-              ])
-            : [[groups[0]?.value ?? 0]];
-        } else if (salesByRegion) {
-          const groups = await sumMongoSalesByRegion(config);
-          rows = groups.map(group => [group._id, group.total_sales]);
-        } else {
-          rows = [[await countMongoDocuments(config, collection.name, statusFilter)]];
-        }
-      } catch {
-        const message = 'Could not run the MongoDB query. Check the connection and refresh its schema.';
-        await audit.record({
-          ...base, eventType: 'EXEC_FAILED', severity: 'ERROR',
-          payload: { message, operation, collection: collection.name },
-        });
-        return reply(200, { status: 'EXEC_FAILED', trace_id: traceId, question, message });
-      }
-
-      const durationMs = Date.now() - started;
-      const mongoQuery = compiled
-        ? {
-            language: 'mongodb',
-            operation: 'aggregate',
-            collection: compiled.collection,
-            pipeline: require('mongodb').BSON.EJSON.serialize(compiled.pipeline),
-          }
-        : salesByRegion ? null : {
-            language: 'mongodb',
-            operation: 'countDocuments',
-            collection: collection.name,
-            filter: statusFilter ? { status: statusFilter } : {},
-          };
-      await audit.record({
-        ...base, eventType: 'EXECUTED', latencyMs: durationMs,
-        payload: {
-          operation, collection: collection.name, row_count: Math.min(rows.length, 100),
-          ...(compiled
-            ? { mongo_plan: plan }
-            : { filter: salesByRegion ? { status: { $in: ['completed', 'shipped'] } } : statusFilter ? { status: statusFilter } : {} }),
-        },
-      });
-      return reply(200, {
-        status: 'EXECUTED', trace_id: traceId, question,
-        ...(mongoQuery ? { query: mongoQuery } : {}),
-        message: compiled ? 'MongoDB query completed.'
-          : salesByRegion ? 'Sales by region for completed and shipped orders.' : 'Count: ' + rows[0][0] + '.',
-        result: {
-          columns: compiled
-            ? [
-                ...(plan.group_by ? [{ name: plan.group_by, kind: plan.time_bucket === 'month' ? 'date' : 'string' }] : []),
-                { name: plan.operation === 'count' ? 'count' : 'total_' + plan.measure_field, kind: 'number' },
-              ]
-            : salesByRegion
-              ? [{ name: 'region', kind: 'string' }, { name: 'total_sales', kind: 'number' }]
-              : [{ name: 'count', kind: 'number' }],
-          rows: rows.slice(0, 100),
-          rowCount: Math.min(rows.length, 100),
-          truncated: rows.length > 100,
-          durationMs,
-        },
-      });
+      return reply(200, await executeMongo({
+        current, plan, compiled, collection, statusFilter, salesByRegion, base, question,
+      }));
     }
 
     // 2. AI pipeline (180 s default timeout, x-service-key + X-Trace-Id). A network
@@ -598,7 +523,90 @@ exports.ask = async (req, res) => {
   }
 };
 
-// Latest APPROVED VALIDATED event of a trace, inside one workspace (or null)
+async function executeMongo({ current, plan, compiled, collection, statusFilter, salesByRegion, base, question }) {
+  const { traceId } = base;
+  const started = Date.now();
+  const operation = compiled ? plan.operation : salesByRegion ? 'sumSalesByRegion' : 'countDocuments';
+  let rows;
+  try {
+    const config = {
+      host: current.host,
+      port: current.port,
+      database_name: current.database_name,
+      db_username: current.db_username,
+      password: decrypt(current.encrypted_password),
+      ssl: current.ssl,
+    };
+    if (compiled) {
+      const groups = await runMongoAggregation(config, compiled);
+      rows = plan.group_by
+        ? groups.map(({ _id, value }) => [
+            _id == null ? null : plan.time_bucket === 'month' ? _id.toISOString() : String(_id),
+            value,
+          ])
+        : [[groups[0]?.value ?? 0]];
+    } else if (salesByRegion) {
+      const groups = await sumMongoSalesByRegion(config);
+      rows = groups.map(group => [group._id, group.total_sales]);
+    } else {
+      rows = [[await countMongoDocuments(config, collection.name, statusFilter)]];
+    }
+  } catch {
+    const message = 'Could not run the MongoDB query. Check the connection and refresh its schema.';
+    await audit.record({
+      ...base, eventType: 'EXEC_FAILED', severity: 'ERROR',
+      payload: { message, operation, collection: collection.name },
+    });
+    return { status: 'EXEC_FAILED', trace_id: traceId, question, message };
+  }
+
+  const durationMs = Date.now() - started;
+  const mongoQuery = compiled
+    ? {
+        language: 'mongodb',
+        operation: 'aggregate',
+        collection: compiled.collection,
+        pipeline: require('mongodb').BSON.EJSON.serialize(compiled.pipeline),
+      }
+    : salesByRegion ? null : {
+        language: 'mongodb',
+        operation: 'countDocuments',
+        collection: collection.name,
+        filter: statusFilter ? { status: statusFilter } : {},
+      };
+  const executed = await audit.record({
+    ...base, eventType: 'EXECUTED', latencyMs: durationMs,
+    payload: {
+      operation, collection: collection.name, row_count: Math.min(rows.length, 100),
+      ...(compiled
+        ? { mongo_plan: plan }
+        : { filter: salesByRegion ? { status: { $in: ['completed', 'shipped'] } } : statusFilter ? { status: statusFilter } : {} }),
+    },
+  });
+  return {
+    status: 'EXECUTED', trace_id: traceId, question,
+    ...(mongoQuery ? { query: mongoQuery } : {}),
+    can_pin: Boolean(executed && isReplayableMongoPayload(executed.payload)),
+    message: compiled ? 'MongoDB query completed.'
+      : salesByRegion ? 'Sales by region for completed and shipped orders.' : 'Count: ' + rows[0][0] + '.',
+    result: {
+      columns: compiled
+        ? [
+            ...(plan.group_by ? [{ name: plan.group_by, kind: plan.time_bucket === 'month' ? 'date' : 'string' }] : []),
+            { name: plan.operation === 'count' ? 'count' : 'total_' + plan.measure_field, kind: 'number' },
+          ]
+        : salesByRegion
+          ? [{ name: 'region', kind: 'string' }, { name: 'total_sales', kind: 'number' }]
+          : [{ name: 'count', kind: 'number' }],
+      rows: rows.slice(0, 100),
+      rowCount: Math.min(rows.length, 100),
+      truncated: rows.length > 100,
+      durationMs,
+    },
+  };
+}
+
+// Latest APPROVED VALIDATED event of a trace, inside one workspace.
 async function findApproved(traceId, workspaceId) {
   if (!isUuid(traceId)) return null;
   return AuditEvent.findOne({
@@ -610,6 +618,73 @@ async function findApproved(traceId, workspaceId) {
     },
     order: [['id', 'DESC']],
   });
+}
+
+async function findExecutedMongo(traceId, workspaceId) {
+  if (!isUuid(traceId)) return null;
+  const event = await AuditEvent.findOne({
+    where: { trace_id: traceId, workspace_id: workspaceId, event_type: 'EXECUTED' },
+    order: [['id', 'DESC']],
+  });
+  if (!isReplayableMongoPayload(event?.payload)) return null;
+  const question = await AuditEvent.findOne({
+    where: { trace_id: traceId, workspace_id: workspaceId, connection_id: event.connection_id, event_type: 'QUESTION' },
+    attributes: ['id'],
+  });
+  return question ? event : null;
+}
+
+function isReplayableMongoPayload(payload) {
+  if (typeof payload?.collection !== 'string') return false;
+  if (/\[REDACTED\]|\[truncated\]|\[Depth limit\]|\[Circular\]/.test(JSON.stringify(payload))) return false;
+  if (['count', 'sum'].includes(payload.operation)) {
+    return payload.mongo_plan?.operation === payload.operation && payload.mongo_plan.collection === payload.collection;
+  }
+  if (payload.operation === 'sumSalesByRegion') return payload.collection === 'orders';
+  if (payload.operation !== 'countDocuments') return false;
+  const keys = Object.keys(payload.filter ?? {});
+  return !keys.length || (keys.length === 1 && keys[0] === 'status'
+    && ['completed', 'pending', 'shipped', 'cancelled'].includes(payload.filter.status));
+}
+
+async function rerunMongo(req, res, conn, event) {
+  const { operation, mongo_plan: plan, collection: name, filter } = event.payload;
+  const sourceTraceId = event.trace_id;
+  const workspaceId = req.user.workspaceId;
+  const traceId = audit.newTraceId();
+  const question = await findQuestion(sourceTraceId, workspaceId);
+  const base = { traceId, workspaceId, userId: req.user.id, connectionId: conn.id };
+  const response = { trace_id: traceId, source_trace_id: sourceTraceId, connection_id: conn.id, question };
+  const cache = await SchemaCache.findOne({ where: { connection_id: conn.id } });
+  const collection = cache?.schema_json?.collections?.find(item => item.name === name);
+  const salesByRegion = operation === 'sumSalesByRegion';
+  const statusFilter = operation === 'countDocuments' ? filter?.status : undefined;
+  await audit.record({ ...base, eventType: 'RERUN', payload: { source_trace_id: sourceTraceId, question, operation } });
+
+  let compiled;
+  try {
+    if (!collection) throw new Error('Collection is missing from the saved schema.');
+    const required = salesByRegion ? ['region', 'status', 'total'] : statusFilter ? ['status'] : [];
+    if (required.some(field => !collection.fields?.some(item => item.name === field))) {
+      throw new Error('A required field is missing from the saved schema.');
+    }
+    if (plan) compiled = compileMongoPlan(plan, cache.schema_json);
+  } catch {
+    const message = 'Saved MongoDB query no longer matches the connection schema. Refresh the schema and try again.';
+    await audit.record({ ...base, eventType: 'EXEC_FAILED', severity: 'ERROR', payload: { message, operation, collection: name } });
+    return res.json({ ...response, status: 'EXEC_FAILED', message, suggest_refresh: true });
+  }
+
+  const current = await DatabaseConnection.findOne({
+    where: { id: conn.id, workspace_id: workspaceId, deleted_at: null },
+  });
+  if (!current || !sameSettings(conn, current)) {
+    return res.status(409).json({ error: MESSAGES.CONNECTION_CHANGED });
+  }
+  const result = await executeMongo({
+    current, plan, compiled, collection, statusFilter, salesByRegion, base, question,
+  });
+  return res.json({ ...response, ...result });
 }
 
 // The question of a trace (from its QUESTION event), or null
@@ -651,16 +726,19 @@ exports.rerun = async (req, res) => {
     }
 
     const validated = await findApproved(sourceTraceId, workspaceId);
-    if (!validated || !validated.payload?.sql) {
+    const mongo = validated ? null : await findExecutedMongo(sourceTraceId, workspaceId);
+    if (!mongo && !validated?.payload?.sql) {
       return res.status(404).json({ error: MESSAGES.NOT_FOUND });
     }
 
     // The connection of the trace must still exist in this workspace
-    const conn = validated.connection_id && await DatabaseConnection.findOne({
-      where: { id: validated.connection_id, workspace_id: workspaceId },
+    const connectionId = (validated ?? mongo).connection_id;
+    const conn = connectionId && await DatabaseConnection.findOne({
+      where: { id: connectionId, workspace_id: workspaceId },
     });
     if (!conn) return res.status(404).json({ error: 'Connection not found' });
-    if (conn.db_type !== 'postgresql') return res.status(422).json({ error: 'Query execution for this database type is not available yet.' });
+    if (mongo && conn.db_type === 'mongodb') return await rerunMongo(req, res, conn, mongo);
+    if (mongo || conn.db_type !== 'postgresql') return res.status(422).json({ error: 'Query execution for this database type is not available yet.' });
     if (await isSystemConnection(conn.id)) {
       return res.status(400).json({ error: SYSTEM_DB_MESSAGE });
     }
@@ -708,6 +786,7 @@ exports.rerun = async (req, res) => {
 };
 
 exports.findApproved = findApproved;
+exports.findExecutedMongo = findExecutedMongo;
 exports.findQuestion = findQuestion;
 exports.MAX_EXEC_SQL_LENGTH = MAX_EXEC_SQL_LENGTH;
 exports.MESSAGES = MESSAGES;
