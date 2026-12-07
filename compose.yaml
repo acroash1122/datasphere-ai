@@ -1,0 +1,56 @@
+name: datasphere-deploy
+
+services:
+  system-db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: datasphere_system
+      POSTGRES_USER: datasphere_app
+      POSTGRES_PASSWORD: "${SYSTEM_DB_PASS:?Set SYSTEM_DB_PASS in .env.deploy}"
+    volumes:
+      - system-db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U datasphere_app -d datasphere_system"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  frontend:
+    build: ./frontend
+    depends_on:
+      - backend
+    ports:
+      - "127.0.0.1:8080:80"
+
+  backend:
+    image: datasphere-backend:local
+    depends_on:
+      system-db:
+        condition: service_healthy
+    env_file:
+      - .env.deploy
+    environment:
+      PORT: "5000"
+      SYSTEM_DB_HOST: system-db
+      SYSTEM_DB_PORT: "5432"
+      SYSTEM_DB_NAME: datasphere_system
+      SYSTEM_DB_USER: datasphere_app
+      FRONTEND_URL: http://localhost:8080
+      AI_SERVICE_URL: http://ai:8000
+      LOG_TO_FILE: "off"
+    ports:
+      - "127.0.0.1:5001:5000"
+
+  ai:
+    build: ./ai-pipeline
+    environment:
+      API_SECRET_KEY: "${AI_SERVICE_SECRET:?Set AI_SERVICE_SECRET in .env.deploy}"
+      MODEL_DEVICE: cpu
+      HF_HOME: /model-cache
+      SQL_TIMEOUT_SECONDS: "110"
+    volumes:
+      - ai-model-cache:/model-cache
+
+
+volumes:
+  system-db-data:
+  ai-model-cache:

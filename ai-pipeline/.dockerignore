@@ -1,0 +1,10 @@
+.env
+.env.*
+venv
+.venv
+**/__pycache__
+.pytest_cache
+tests
+output/*
+!output/checkpoint-875/
+!output/checkpoint-875/**
