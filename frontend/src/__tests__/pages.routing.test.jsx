@@ -186,6 +186,31 @@ describe('routing + permission guards', () => {
     expect(addDashboardChart).toHaveBeenCalledWith('d1', 'i1');
   });
 
+  it('links an editor to AI Chat for the dashboard database when no charts match', async () => {
+    signIn('editor');
+    getDashboard.mockResolvedValue(res({ dashboard: {
+      id: 'd1', name: 'Sales', connection_id: 'c1', connection: { type: 'mongodb' },
+      can_edit: true, charts: [],
+    } }));
+    getInsights.mockResolvedValue(res({ insights: [{ id: 'i2', connection_id: 'c2' }] }));
+    renderApp('/dashboard/d1');
+    expect(await screen.findByRole('link', { name: 'Ask a question' })).toHaveAttribute('href', '/chat?connection=c1');
+    expect(screen.queryByRole('button', { name: 'Add saved chart' })).not.toBeInTheDocument();
+  });
+
+  it('shows a read-only empty dashboard to a Viewer', async () => {
+    signIn('viewer');
+    getDashboard.mockResolvedValue(res({ dashboard: {
+      id: 'd1', name: 'Sales', connection_id: 'c1', connection: { type: 'postgresql' },
+      can_edit: false, charts: [],
+    } }));
+    renderApp('/dashboard/d1');
+    expect(await screen.findByText('No charts on this dashboard yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add saved chart' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Ask a question' })).not.toBeInTheDocument();
+    expect(getInsights).not.toHaveBeenCalled();
+  });
+
   it('confirms removal before unlinking the card', async () => {
     signIn('editor');
     getDashboard.mockResolvedValue(res({ dashboard: {

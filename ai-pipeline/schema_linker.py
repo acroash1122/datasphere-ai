@@ -46,7 +46,8 @@ STOP = {
     # verbs that describe an event, not a column ("orders placed", "customers signed up")
     'placed', 'place', 'signed', 'sign', 'registered', 'register', 'joined', 'join', 'made',
     'make', 'created', 'happened', 'occurred', 'live', 'lives', 'living', 'located', 'belong',
-    'belongs', 'included', 'includes', 'include', 'brings', 'bring',
+    'belongs', 'included', 'includes', 'include', 'brings', 'bring', 'using',
+    'sort', 'sorted', 'oldest', 'newest',
 }
 
 # Month names: a time filter, never a table/column link.
@@ -68,6 +69,7 @@ ANALYSIS_WORDS = {
     'share', 'percentage', 'percent', 'proportion', 'breakdown', 'distribution',
     'split', 'compare', 'comparison', 'versus', 'vs', 'ratio', 'overview', 'summary',
     'chart', 'graph', 'plot', 'table', 'report', 'data', 'value', 'values', 'figure',
+    'full', 'result', 'results',
 }
 
 # Built-in generic business synonyms, used only when a word has no direct match and no
@@ -328,6 +330,8 @@ def _find_ops(q, schema_json):
 
 
 def _time_grain(q):
+    if re.search(r'\byear and month\b', q):
+        return 'month'
     hits = []
     for grain, pattern in TIME_GRAIN_PATTERNS:
         m = re.search(pattern, q)
@@ -557,6 +561,20 @@ def link_schema(question, schema_json, synonyms=None, threshold=FUZZ_THRESHOLD):
     if confidence < CLARIFY_THRESHOLD:
         ambiguity_hint = _clarification(ambiguous, unlinked, links, schema_json)
 
+    bare_ranking = re.fullmatch(
+        r'(?:(?:show|list|give|find|display)(?: me)? )?(?:the )?(best|worst|top|bottom)(?: \d+)? (.+)',
+        q,
+    )
+    ranking_metric_missing = bool(
+        bare_ranking and target_table
+        and singular(bare_ranking[2]) == singular(_normalise(target_table))
+    )
+    if ranking_metric_missing:
+        ambiguity_hint = (
+            f"What should determine which {bare_ranking[2]} are {bare_ranking[1]}? "
+            "Specify the metric to rank by, such as total spending or number of orders."
+        )
+
     grouping_dimension = dims[0] if dims else (time_column if time_grain else None)
     order_by = None
     if limit is not None and top and top.group(1) != 'limit':
@@ -585,6 +603,7 @@ def link_schema(question, schema_json, synonyms=None, threshold=FUZZ_THRESHOLD):
         'unlinked': unlinked,
         'values': values,
         'ambiguity_hint': ambiguity_hint,
+        **({'ranking_metric_missing': True} if ranking_metric_missing else {}),
         'trace': trace,
     }
 

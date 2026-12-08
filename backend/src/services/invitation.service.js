@@ -20,10 +20,18 @@ function expiry() {
   if (!Number.isFinite(hours) || hours <= 0 || hours > 168) throw fail(503, 'Configure INVITATION_EXPIRY_HOURS between 0 and 168 hours.');
   return new Date(Date.now() + hours * 3600000);
 }
+function resendAvailableAt(invitation) {
+  const configured = Number(process.env.INVITATION_RESEND_COOLDOWN_SECONDS ?? 60);
+  const cooldown = Number.isFinite(configured) && configured >= 0 ? configured * 1000 : 60000;
+  const wait = invitation.email_status === 'SENDING' ? Math.max(cooldown, 120000) : cooldown;
+  return new Date(new Date(invitation.last_sent_at).getTime() + wait);
+}
+
 function format(i) {
   return { id: i.id, name: i.name, email: i.email, role: i.Role?.role_name,
     status: effectiveStatus(i), email_status: i.email_status, expires_at: i.expires_at,
-    last_sent_at: i.last_sent_at, created_at: i.created_at, accepted_at: i.accepted_at, revoked_at: i.revoked_at };
+    last_sent_at: i.last_sent_at, resend_available_at: i.status === 'PENDING' ? resendAvailableAt(i) : null,
+    created_at: i.created_at, accepted_at: i.accepted_at, revoked_at: i.revoked_at };
 }
 async function event(invitation, eventType, userId, transaction, payload = {}) {
   const saved = await audit.record({ workspaceId: invitation.workspace_id, userId,
@@ -47,6 +55,12 @@ async function owned(id, user, transaction) {
 async function noAccount(email, transaction) {
   if (await User.findOne({ where: emailWhere(email), transaction })) throw fail(409, 'An account with this email already exists. Invitations only create new accounts.');
 }
+const deliveryErrors = {
+  EMAIL_CONFIGURATION: 'Invitation saved, but email is not configured. Configure SMTP and INVITATION_APP_URL, then resend.',
+  EAUTH: 'The mail server rejected the SMTP sign-in. Check the sender account and app password, then resend.',
+  EMAIL_REJECTED: 'The mail server rejected the recipient. Verify the email address before resending.',
+};
+
 async function send(invitation, token) {
   const workspace = await Workspace.findByPk(invitation.workspace_id);
   const role = await Role.findByPk(invitation.role_id);
@@ -69,9 +83,9 @@ async function send(invitation, token) {
     error: 'This invitation changed while email was being submitted. Refresh the invitation list before proceeding.', status: 409 };
   if (current.status !== 'PENDING') return { invitation: format(current), error: 'This invitation is no longer pending and cannot be accepted.', status: 409 };
   return { invitation: format(current), ...(emailError ? {
-    error: emailError.code === 'EMAIL_CONFIGURATION'
-      ? 'Invitation saved, but email is not configured. Configure SMTP and INVITATION_APP_URL, then resend.'
-      : 'Invitation saved, but email submission was not confirmed. Its link is disabled. Check email settings, then resend.', status: 503,
+    error: (Object.hasOwn(deliveryErrors, emailError.code) ? deliveryErrors[emailError.code] : null)
+      ?? 'Invitation saved, but email submission was not confirmed. Its link is disabled. Check email settings, then resend.',
+    status: 503,
   } : { message: 'The mail server accepted the invitation email. Inbox delivery is not confirmed.' }) };
 }
 
@@ -106,10 +120,7 @@ async function resend(user, id) {
     if (!(await adminIsCurrent(user.id, user.workspaceId, transaction, true))) throw fail(403, 'Administrator permission is required.');
     const current = await owned(id, user, transaction);
     if (current.status !== 'PENDING') throw fail(409, 'Only pending or expired invitations can be resent.');
-    const elapsed = Date.now() - new Date(current.last_sent_at).getTime();
-    const configured = Number(process.env.INVITATION_RESEND_COOLDOWN_SECONDS ?? 60);
-    const cooldown = Number.isFinite(configured) && configured >= 0 ? configured * 1000 : 60000;
-    if (elapsed < cooldown || (current.email_status === 'SENDING' && elapsed < 120000)) throw fail(429, 'Please wait before resending this invitation.');
+    if (Date.now() < resendAvailableAt(current)) throw fail(429, 'Please wait before resending this invitation.');
     await noAccount(current.email, transaction);
     await current.update({ token_hash: tokenHash(token), expires_at: expiry(), email_status: 'SENDING', last_sent_at: new Date(), invited_by: user.id }, { transaction });
     await event(current, 'INVITATION_RESENT', user.id, transaction);

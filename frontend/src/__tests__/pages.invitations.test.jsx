@@ -53,6 +53,15 @@ describe('invitation management', () => {
     expect(screen.getByText('Email not confirmed')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Resend to jane@example.com' })).toBeEnabled();
   });
+  it('shows when resend is available and disables it during the cooldown', async () => {
+    const future = new Date(Date.now() + 60_000).toISOString();
+    getInvitations.mockResolvedValue(res({ invitations: [{
+      ...invite, expires_at: future, resend_available_at: future,
+    }], total: 1 }));
+    renderPage(<InvitationPanel showForm={false} />);
+    expect(await screen.findByRole('button', { name: 'Resend to jane@example.com' })).toBeDisabled();
+    expect(screen.getByText(/Available at/)).toBeInTheDocument();
+  });
   it('resends and confirms revocation', async () => {
     resendInvitation.mockResolvedValue(res({ message: 'Mail server accepted.' }));
     revokeInvitation.mockResolvedValue(res({ message: 'Invitation revoked.' }));

@@ -154,6 +154,11 @@ function DashboardDetails({ id }) {
   </div>;
 }
 
+async function getConnectionInsights(connectionId) {
+  const { data } = await getInsights();
+  return data.insights.filter(insight => insight.connection_id === connectionId);
+}
+
 function DashboardCharts({ board, onChartsChange }) {
   const [choices, setChoices] = useState(null);
   const [selected, setSelected] = useState('');
@@ -164,6 +169,8 @@ function DashboardCharts({ board, onChartsChange }) {
   const [removing, setRemoving] = useState(null);
   const [removeError, setRemoveError] = useState('');
   const [removed, setRemoved] = useState('');
+  const [firstChart, setFirstChart] = useState(null);
+  const { can } = useAuth();
   const charts = draft ?? board.charts ?? [];
 
   const move = (from, to) => {
@@ -191,12 +198,24 @@ function DashboardCharts({ board, onChartsChange }) {
   const candidates = choices?.filter(item => !charts.some(chart => chart.id === item.id));
   const supportsCharts = ['postgresql', 'mongodb'].includes(board.connection?.type);
 
+  const showFirstChart = board.can_edit && supportsCharts && charts.length === 0;
+  const chatUrl = `/chat?connection=${encodeURIComponent(board.connection_id)}`;
+
+  useEffect(() => {
+    if (!showFirstChart) return;
+    let active = true;
+    setFirstChart(null);
+    getConnectionInsights(board.connection_id)
+      .then(items => { if (active) setFirstChart(items); })
+      .catch(() => { if (active) setFirstChart(false); });
+    return () => { active = false; };
+  }, [showFirstChart, board.connection_id]);
+
   const load = async () => {
     setBusy(true);
     setError('');
     try {
-      const { data } = await getInsights();
-      setChoices(data.insights.filter(item => item.connection_id === board.connection_id));
+      setChoices(await getConnectionInsights(board.connection_id));
     } catch (err) {
       setError(errorMessage(err, 'Could not load saved insights.'));
     } finally {
@@ -236,7 +255,7 @@ function DashboardCharts({ board, onChartsChange }) {
   };
 
   return <section aria-label="Dashboard charts" className="space-y-4">
-    {board.can_edit && supportsCharts && choices === null && !draft &&
+    {board.can_edit && supportsCharts && charts.length > 0 && choices === null && !draft &&
       <div className="flex flex-wrap gap-2">
         <button className="btn-primary" type="button" onClick={load} disabled={busy}>Add saved chart</button>
         {charts.length > 0 && <button className="btn-secondary" type="button" disabled={busy}
@@ -261,11 +280,25 @@ function DashboardCharts({ board, onChartsChange }) {
       </label> : <p className="text-muted">No more saved charts from this connection. Pin a chart in AI Chat first.</p>}
       <div className="flex gap-2">
         {candidates.length > 0 && <button className="btn-primary" disabled={!selected || busy}>Add chart</button>}
+        {!candidates.length && can(PERMISSIONS.QUERY_ASK) && <Link className="btn-primary" to={chatUrl}>Ask a question</Link>}
         <button className="btn-secondary" type="button" disabled={busy} onClick={() => { setChoices(null); setSelected(''); setError(''); }}>Close</button>
       </div>
     </form>}
     {error && <p role="alert" className="text-red-400">{error}</p>}
-    {charts.length === 0 && <p className="empty-state">No charts on this dashboard yet.</p>}
+    {charts.length === 0 && choices === null && <div className="empty-state space-y-3">
+      <p>No charts on this dashboard yet.</p>
+      {showFirstChart && firstChart === null && <p role="status" className="text-muted">Checking saved charts…</p>}
+      {showFirstChart && firstChart === false && <>
+        <p className="text-muted">Could not check saved charts. Try opening the chart picker again.</p>
+        <button className="btn-primary" type="button" onClick={load} disabled={busy}>Add saved chart</button>
+      </>}
+      {showFirstChart && firstChart?.length > 0 &&
+        <button className="btn-primary" type="button" onClick={() => setChoices(firstChart)} disabled={busy}>Add saved chart</button>}
+      {showFirstChart && firstChart?.length === 0 && can(PERMISSIONS.QUERY_ASK) && <>
+        <p className="text-muted">Pin an answer in AI Chat, then come back and add it to this dashboard.</p>
+        <Link className="btn-primary" to={chatUrl}>Ask a question</Link>
+      </>}
+    </div>}
     {charts.length > 0 && <div className="grid gap-4 xl:grid-cols-2">
       {charts.map((chart, index) => <div key={chart.id}
         className={`min-w-0 space-y-2 ${chart.width === 2 ? 'xl:col-span-2' : ''}`}

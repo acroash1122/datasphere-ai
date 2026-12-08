@@ -302,3 +302,27 @@ def test_capitalised_value_is_not_counted_as_unknown(schema):
 def test_genuinely_unknown_words_still_clarify(schema):
     r = link_schema('how many widgets were sold', schema)
     assert r['confidence'] < 0.70 and r['ambiguity_hint']
+
+
+@pytest.mark.parametrize('question', [
+    'Show the number of orders per month, sorted from oldest to newest.',
+    'Count orders by year and month using the order date. Show the full year and month for each result.',
+])
+def test_monthly_order_count_accepts_sorting_and_display_language(schema, question):
+    result = link_schema(question, schema)
+    assert result['confidence'] >= 0.70
+    assert result['time_grain'] == 'month'
+    assert result['time_column'] == 'orders.order_date'
+    assert result['operations'] == ['COUNT']
+
+
+@pytest.mark.parametrize('question', ['Show me the best customers.', 'Top 5 customers'])
+def test_bare_ranking_requests_a_metric(schema, question):
+    result = link_schema(question, schema)
+    assert result.get('ranking_metric_missing')
+    assert 'Specify the metric to rank by' in result['ambiguity_hint']
+
+
+def test_ranking_with_a_metric_does_not_request_one(schema):
+    result = link_schema('Show the top 5 customers by total spending', schema)
+    assert not result.get('ranking_metric_missing')

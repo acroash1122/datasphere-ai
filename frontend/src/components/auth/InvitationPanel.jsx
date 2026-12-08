@@ -6,6 +6,13 @@ import { errorMessage } from '../../services/api';
 const emptyForm = { name: '', email: '', role: 'ROLE_VIEWER' };
 const mailLabels = { SENT: 'Mail server accepted', FAILED: 'Email not confirmed', SENDING: 'Email submission pending' };
 
+const stateLabels = { PENDING: 'Pending', EXPIRED: 'Expired', ACCEPTED: 'Accepted', REVOKED: 'Revoked' };
+const mailHints = {
+  SENT: 'Inbox delivery is unconfirmed.',
+  FAILED: 'The link is disabled. Check mail settings before resending.',
+  SENDING: 'Waiting for a response from the mail server.',
+};
+
 export default function InvitationPanel({ showForm, onInvited }) {
   const [form, setForm] = useState(emptyForm);
   const [invitations, setInvitations] = useState([]);
@@ -15,6 +22,17 @@ export default function InvitationPanel({ showForm, onInvited }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [confirm, setConfirm] = useState(null);
+  const [now, setNow] = useState(Date.now);
+  const nextUpdate = Math.min(...invitations
+    .filter(invitation => invitation.status === 'PENDING' || invitation.status === 'EXPIRED')
+    .flatMap(invitation => [Date.parse(invitation.resend_available_at), Date.parse(invitation.expires_at)])
+    .filter(timestamp => timestamp > now));
+
+  useEffect(() => {
+    if (!Number.isFinite(nextUpdate)) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(Math.max(nextUpdate - Date.now(), 1), 2147483647));
+    return () => clearTimeout(timer);
+  }, [nextUpdate, now]);
   const load = async (nextPage = 1) => {
     const { data } = await getInvitations(nextPage);
     setInvitations(prev => nextPage === 1 ? data.invitations : [...prev, ...data.invitations]);
@@ -63,20 +81,29 @@ export default function InvitationPanel({ showForm, onInvited }) {
     </form>}
     <div className="table-scroll" tabIndex={0} role="region" aria-label="Workspace invitations"><table className="w-full min-w-[640px] text-sm text-left"><caption className="sr-only">Workspace invitations, delivery status and available actions</caption>
       <thead className="text-dark-400"><tr>{['Invitee', 'Role', 'State', 'Email', 'Expires', 'Actions'].map(name => <th scope="col" key={name} className="p-2">{name}</th>)}</tr></thead>
-      <tbody>{invitations.map(invitation => <tr key={invitation.id} className="border-t border-dark-700 text-dark-300">
+      <tbody>{invitations.map(invitation => {
+        const state = invitation.status === 'PENDING' && Date.parse(invitation.expires_at) <= now ? 'EXPIRED' : invitation.status;
+        const canResend = state === 'PENDING' || state === 'EXPIRED';
+        const resendAt = Date.parse(invitation.resend_available_at);
+        const waiting = resendAt > now;
+        return <tr key={invitation.id} className="border-t border-dark-700 text-dark-300">
         <td className="p-2">{invitation.name}<div className="text-xs text-muted">{invitation.email}</div></td>
-        <td className="p-2">{roleLabel(invitation.role)}</td><td className="p-2">{invitation.status}</td>
-        <td className="p-2">{mailLabels[invitation.email_status]}</td>
+        <td className="p-2">{roleLabel(invitation.role)}</td><td className="p-2">{stateLabels[state] ?? state}</td>
+        <td className="p-2">{mailLabels[invitation.email_status]}
+          {state === 'PENDING' && <div className="text-xs text-muted">{mailHints[invitation.email_status]}</div>}
+        </td>
         <td className="p-2">{new Date(invitation.expires_at).toLocaleString()}</td>
-        <td className="p-2">{['PENDING', 'EXPIRED'].includes(invitation.status) && <div className="flex gap-3">
-          <button className="text-primary-300" aria-label={`Resend to ${invitation.email}`} disabled={!!busy}
+        <td className="p-2">{canResend && <div className="flex flex-wrap items-center gap-3">
+          <button className="text-primary-300" aria-label={`Resend to ${invitation.email}`} disabled={!!busy || waiting}
             onClick={() => action(invitation.id, () => resendInvitation(invitation.id))}>Resend</button>
+          {waiting && <span className="text-xs text-muted">Available at {new Date(resendAt).toLocaleTimeString()}</span>}
           {confirm === invitation.id ? <>
             <button className="text-red-400" disabled={!!busy} onClick={() => action(invitation.id, () => revokeInvitation(invitation.id))}>Confirm revoke</button>
             <button disabled={!!busy} onClick={() => setConfirm(null)}>Cancel</button>
           </> : <button disabled={!!busy} aria-label={`Revoke ${invitation.email}`} onClick={() => setConfirm(invitation.id)}>Revoke</button>}
         </div>}</td>
-      </tr>)}</tbody>
+      </tr>;
+      })}</tbody>
     </table></div>
     {!invitations.length && <p className="text-sm text-muted">No invitations yet.</p>}
     {invitations.length < total && <button className="btn-secondary" disabled={!!busy} onClick={() => load(page + 1).catch(err => setError(errorMessage(err)))}>More invitations</button>}

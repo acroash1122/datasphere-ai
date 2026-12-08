@@ -213,6 +213,50 @@ def repair_sql(sql: str, schema=None) -> tuple:
     return fixed, repairs
 
 
+def _repair_month_projection(tree, column, table, bucket):
+    """Replace a textual or month-of-year projection in a simple monthly aggregate."""
+    if len(tree.expressions) != 2 or tree.args.get('having') or tree.args.get('distinct'):
+        return None
+    group = tree.args.get('group')
+    if not group or len(group.expressions) != 1 or any(
+        group.args.get(k) for k in ('cube', 'rollup', 'grouping_sets', 'all')
+    ):
+        return None
+    for index, projection in enumerate(tree.expressions):
+        expr = projection.unalias()
+        if isinstance(expr, exp.TimeToStr) and expr.text('format') in ('%m', '%Y-%m'):
+            source = expr.this
+        elif isinstance(expr, exp.Extract) and expr.name.upper() == 'MONTH':
+            source = expr.expression
+        elif isinstance(expr, exp.TimestampTrunc) and expr.text('unit').upper() == 'MONTH':
+            source = expr.this
+        else:
+            continue
+        if not isinstance(source, exp.Column) or source.name != column or (
+            source.table != table if source.table else len(list(tree.find_all(exp.Table))) != 1
+        ):
+            continue
+        if not _own_aggregates(tree.expressions[1 - index], tree):
+            continue
+        references = [expr, exp.Literal.number(index + 1)]
+        if isinstance(projection, exp.Alias):
+            references.append(exp.Column(this=projection.args['alias'].copy()))
+        order = tree.args.get('order')
+        if group.expressions[0] not in references or (
+            order and (len(order.expressions) != 1 or order.expressions[0].this not in references)
+        ):
+            continue
+        if isinstance(expr, exp.TimestampTrunc) and order:
+            return None
+        label = projection.args.get('alias') or exp.to_identifier('period')
+        tree.expressions[index].replace(exp.Alias(this=bucket.copy(), alias=label.copy()))
+        tree.set('group', exp.Group(expressions=[bucket.copy()]))
+        direction = order.expressions[0].args.get('desc', False) if order else False
+        tree.set('order', exp.Order(expressions=[exp.Ordered(this=bucket.copy(), desc=direction)]))
+        return tree
+    return None
+
+
 def repair_time_grain(sql: str, intent: dict, schema) -> tuple:
     """Restore a missing time bucket in a simple aggregate trend query.
 
@@ -238,6 +282,10 @@ def repair_time_grain(sql: str, intent: dict, schema) -> tuple:
     tables = [t for t in tree.find_all(exp.Table) if t.name == table_name]
     if len(tables) != 1:
         return sql, []
+    column = exp.column(column_name, table=tables[0].alias_or_name, quoted=True)
+    bucket = exp.Anonymous(this='DATE_TRUNC', expressions=[exp.Literal.string(grain), column])
+    if grain == 'month' and _repair_month_projection(tree, column_name, tables[0].alias_or_name, bucket):
+        return tree.sql(dialect='postgres'), [f'normalized monthly grouping and ordering on {ref}']
     flat = _flat_schema(schema)
     # A projected date or an expression based on a date already controls the grain.
     # Leave it alone: changing a wrong existing bucket requires model correction.
@@ -245,8 +293,6 @@ def repair_time_grain(sql: str, intent: dict, schema) -> tuple:
         if any(_DATE_TYPE.search(_column_type(c, tree, flat) or '')
                for c in projection.find_all(exp.Column)):
             return sql, []
-    column = exp.column(column_name, table=tables[0].alias_or_name, quoted=True)
-    bucket = exp.Anonymous(this='DATE_TRUNC', expressions=[exp.Literal.string(grain), column])
     # Use a free alias rather than overwriting an existing output label.
     names = {p.alias_or_name.lower() for p in tree.expressions}
     label = 'period'

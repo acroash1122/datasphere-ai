@@ -4,7 +4,6 @@ import pytest
 import sqlglot
 from sqlglot import exp
 
-from graph import run_pipeline
 from sql_repair import repair_time_grain
 from validator import validate_sql
 
@@ -36,7 +35,7 @@ def test_existing_category_grouping_and_table_alias_are_preserved():
 
 
 @pytest.mark.parametrize('sql', [
-    "SELECT DATE_TRUNC('month', order_date), SUM(total) FROM orders GROUP BY 1",
+    "SELECT DATE_TRUNC('month', order_date), SUM(total) FROM orders GROUP BY 1 ORDER BY 1",
     'SELECT order_date, SUM(total) FROM orders GROUP BY order_date',
     'SELECT SUM(total) FROM orders; DELETE FROM orders',
     'DELETE FROM orders',
@@ -51,6 +50,8 @@ def test_complex_existing_or_unsafe_queries_are_left_unchanged(sql):
 
 
 def test_graph_reports_the_planner_repair_and_validates_it(monkeypatch):
+    from graph import run_pipeline
+
     async def generate(*args):
         return {'sql': "SELECT SUM(total) FROM orders WHERE EXTRACT(YEAR FROM order_date) = 2025",
                 'latency_ms': 0, 'repairs': []}
@@ -63,3 +64,35 @@ def test_graph_reports_the_planner_repair_and_validates_it(monkeypatch):
     assert len(out['attempts']) == 1
     assert 'DATE_TRUNC' in out['sql_query']
     assert any('missing month grouping' in line for line in out['reasoning_trace'])
+
+
+@pytest.mark.parametrize('projection', [
+    "TO_CHAR(order_date, 'MM')",
+    "TO_CHAR(order_date, 'YYYY-MM')",
+    "EXTRACT(MONTH FROM order_date)",
+    "DATE_TRUNC('month', order_date)",
+])
+def test_simple_monthly_count_uses_full_month_and_chronological_order(projection):
+    sql = f"SELECT {projection} AS month, COUNT(*) FROM orders GROUP BY 1"
+    fixed, repairs = repair_time_grain(sql, INTENT, SCHEMA)
+    assert repairs
+    assert validate_sql(fixed, SCHEMA)['status'] == 'APPROVED'
+    tree = sqlglot.parse_one(fixed, read='postgres')
+    month = tree.expressions[0].unalias()
+    assert isinstance(month, exp.TimestampTrunc)
+    assert tree.args['group'].expressions == [month]
+    order, = tree.args['order'].expressions
+    assert order.this == month and not order.args.get('desc')
+
+
+def test_ordered_month_text_becomes_a_typed_date_bucket():
+    sql = (
+        "SELECT TO_CHAR(order_date, 'YYYY-MM') AS month, COUNT(*) "
+        "FROM orders GROUP BY month ORDER BY month ASC"
+    )
+    fixed, repairs = repair_time_grain(sql, INTENT, SCHEMA)
+    assert repairs
+    assert validate_sql(fixed, SCHEMA)['status'] == 'APPROVED'
+    tree = sqlglot.parse_one(fixed, read='postgres')
+    assert isinstance(tree.expressions[0].unalias(), exp.TimestampTrunc)
+    assert not tree.args['order'].expressions[0].args.get('desc')

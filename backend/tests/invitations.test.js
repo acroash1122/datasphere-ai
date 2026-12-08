@@ -121,6 +121,8 @@ test('resend rotates tokens, respects cooldown, and cannot alter the assigned ro
   const resent = await request(app).post(`/api/invitations/${r.body.invitation.id}/resend`).set(authHeader(admin)).send({ role: 'ROLE_ADMIN' });
   expect(resent.status).toBe(200);
   expect(resent.body.invitation.role).toBe('ROLE_EDITOR');
+  const { last_sent_at, resend_available_at } = resent.body.invitation;
+  expect(Date.parse(resend_available_at) - Date.parse(last_sent_at)).toBe(60000);
   expect((await accept(old)).status).toBe(400);
 });
 

@@ -126,6 +126,8 @@ async def node_linker(state: PipelineState) -> dict:
             'ambiguous':    intent.get('ambiguous'),
         }),
     }
+    if intent.get('ranking_metric_missing'):
+        return {**update, 'status': 'CLARIFY', 'clarify_message': intent['ambiguity_hint']}
     if (intent.get('confidence') or 0) < CLARIFY_THRESHOLD:
         update['status'] = 'CLARIFY'
         update['clarify_message'] = intent.get('ambiguity_hint') or 'Please rephrase your question.'
