@@ -326,3 +326,45 @@ def test_bare_ranking_requests_a_metric(schema, question):
 def test_ranking_with_a_metric_does_not_request_one(schema):
     result = link_schema('Show the top 5 customers by total spending', schema)
     assert not result.get('ranking_metric_missing')
+
+
+@pytest.mark.parametrize('table', ['students', 'devices'])
+@pytest.mark.parametrize('wording', [
+    'Retrieve all records from the {table} table.',
+    'Fetch all rows from {table}.',
+    'Return every entry from {table}.',
+    'Show all records from {table}.',
+    'List all rows from {table}.',
+])
+def test_listing_language_matches_a_named_table(table, wording):
+    schema = {'tables': [{'name': table, 'columns': [col('id', 'integer', pk=True), col('name', 'text')]}]}
+    result = link_schema(wording.format(table=table), schema)
+    assert result['intent'] == 'LIST'
+    assert result['target_table'] == table
+    assert result['tables'] == [table]
+    assert result['confidence'] == 1.0
+    assert result['unlinked'] == []
+    assert result['ambiguity_hint'] is None
+    assert plan_query(result, schema)['has_schema_issue'] is False
+
+
+@pytest.mark.parametrize('name', ['records', 'rows', 'entries', 'retrieve', 'fetch', 'return'])
+def test_listing_words_still_link_when_they_name_a_real_table(name):
+    schema = {'tables': [{'name': name, 'columns': [col('id', 'integer', pk=True)]}]}
+    result = link_schema(f'Show all {name}.', schema)
+    assert result['target_table'] == name and result['confidence'] == 1.0
+
+
+@pytest.mark.parametrize('name', ['record', 'row', 'entry', 'retrieve', 'fetch', 'return'])
+def test_listing_words_still_link_when_they_name_a_real_column(name):
+    schema = {'tables': [{'name': 'students', 'columns': [col('id', 'integer', pk=True), col(name, 'text')]}]}
+    result = link_schema(f'Show {name} from students.', schema)
+    assert result['links'][name] == [f'students.{name}']
+
+
+def test_listing_vocabulary_does_not_hide_unknown_tables_or_conditions(schema):
+    result = link_schema('Retrieve all records from widgets.', schema)
+    assert result['confidence'] < 0.70 and result['ambiguity_hint']
+    result = link_schema('Retrieve all records from orders with mysterious quantum filters.', schema)
+    assert result['confidence'] < 0.70
+    assert 'quantum' in result['unlinked']

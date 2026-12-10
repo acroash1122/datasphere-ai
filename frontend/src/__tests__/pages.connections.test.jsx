@@ -103,6 +103,14 @@ describe('ConnectionPage — Admin', () => {
     }));
     expect(await screen.findByTestId('create-success')).toHaveTextContent('4 tables extracted');
     expect(within(screen.getByTestId('create-success')).getByTestId('privilege-warning')).toBeInTheDocument();
+    const messages = within(screen.getByTestId('create-success'));
+    expect(messages.getAllByRole('button', { name: 'Dismiss notification' })).toHaveLength(2);
+    fireEvent.click(messages.getAllByRole('button', { name: 'Dismiss notification' })[0]);
+    expect(messages.queryByText(/4 tables extracted/)).not.toBeInTheDocument();
+    expect(messages.getByTestId('privilege-warning')).toBeInTheDocument();
+    fireEvent.click(messages.getByRole('button', { name: 'Dismiss notification' }));
+    expect(screen.queryByTestId('create-success')).not.toBeInTheDocument();
+    expect(cardFor('Sales Demo')).toBeInTheDocument();
   });
 
   it('a manual SSL choice is not overridden by later host edits', async () => {

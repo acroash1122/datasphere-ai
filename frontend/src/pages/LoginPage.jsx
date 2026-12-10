@@ -7,6 +7,7 @@ import { useAuth, homePathFor } from '../context/AuthContext';
 import { loginUser } from '../services/authService';
 import { errorMessage } from '../services/api';
 import PasswordInput from '../components/auth/PasswordInput';
+import DismissibleAlert from '../components/shared/DismissibleAlert';
 
 export default function LoginPage() {
   const [form, setForm] = useState({ email: '', password: '' });
@@ -47,10 +48,10 @@ export default function LoginPage() {
         <div className="auth-card">
           <form onSubmit={handleSubmit} className="space-y-5">
             {error && (
-              <div className="bg-red-500/10 border border-red-500/30 text-red-400
+              <DismissibleAlert resetKey={error} onClose={() => setError('')} className="bg-red-500/10 border border-red-500/30 text-red-400
                              text-sm rounded-xl px-4 py-3 animate-fade-in" id="login-error" role="alert">
                 {error}
-              </div>
+              </DismissibleAlert>
             )}
 
             <div>

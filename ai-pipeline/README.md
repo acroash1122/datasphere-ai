@@ -86,14 +86,14 @@ Real environment variables override `.env`.
 Windows (no activation script needed):
 
 ```powershell
-.\venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000
+.\venv\Scripts\python.exe start.py
 ```
 
 Linux/macOS with the virtual environment active:
 
 ```bash
 # from ai-pipeline/ with the venv active
-python -m uvicorn main:app --host 127.0.0.1 --port 8000
+python start.py
 # or: python main.py
 ```
 
@@ -101,6 +101,14 @@ On CPU, loading takes about 1–2 minutes and inference usually takes tens of se
 Correction rounds can exceed the backend's default 180-second AI timeout; use the
 measured evaluation reports when planning demo hardware and latency expectations.
 The server answers `/health` immediately while the model loads in the background.
+
+`start.py` reserves port 8000 before importing the app and loading the model. If a
+DataSphere AI service is already listening, it reports its model state and exits
+successfully; the running service continues to handle requests. If the port belongs
+to another service, it reports the conflict without stopping any process. Optional
+`--host` and `--port` arguments override `HOST` / `PORT` from the environment or `.env`.
+Run one AI instance. A direct second `python -m uvicorn ... --port 8000` still produces
+Windows error 10048 because Uvicorn always attempts to start a new listener.
 
 After updating AI-service code, restart this process to load new routes. A healthy
 `/health` response alone does not prove the running process has the current API.

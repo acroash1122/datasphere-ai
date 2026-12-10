@@ -1,5 +1,5 @@
 import Icon from '../components/shared/Icon';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth, PERMISSIONS } from '../context/AuthContext';
 import {
   getConnections, createConnection, updateConnection, deleteConnection, refreshSchema,
@@ -12,6 +12,8 @@ import Toast, { useToast } from '../components/shared/Toast';
 import ConnectionForm from '../components/connections/ConnectionForm';
 import ConnectionCard from '../components/connections/ConnectionCard';
 import PrivilegeWarning from '../components/connections/PrivilegeWarning';
+import Notice from '../components/shared/Notice';
+import DismissibleAlert from '../components/shared/DismissibleAlert';
 
 // ═══════════════════════════════════════════════════════════
 // Connections — every role lists; Admins create / edit / delete
@@ -33,6 +35,7 @@ export default function ConnectionPage() {
   const [creating, setCreating]   = useState(false);
   const [createError, setCreateError] = useState('');
   const [created, setCreated]     = useState(null);   // { name, tables, privilege_warning }
+  const noticeId = useRef(0);
   const [formKey, setFormKey]     = useState(0);      // remount = reset the form
 
   // Edit / delete / refresh
@@ -67,6 +70,9 @@ export default function ConnectionPage() {
     try {
       const { data } = await createConnection(body);
       setCreated({
+        id: ++noticeId.current,
+        successVisible: true,
+        warningVisible: body.db_type === 'mongodb' || Boolean(data.privilege_warning ?? data.connection?.privilege_warning),
         name: data.connection?.connection_name || body.connection_name,
         tables: data.schema_table_count,
         itemLabel: body.db_type === 'mongodb' ? 'collection' : 'table',
@@ -81,6 +87,12 @@ export default function ConnectionPage() {
       setCreating(false);
     }
   };
+
+  const dismissCreatedNotice = (part) => setCreated(current => {
+    if (!current) return null;
+    const next = { ...current, [part]: false };
+    return next.successVisible || next.warningVisible ? next : null;
+  });
 
   // ── Edit (re-tested by the server before saving) ────────
   const handleEdit = async (body) => {
@@ -170,20 +182,24 @@ export default function ConnectionPage() {
 
       {/* Messages */}
       {loadError && (
-        <div className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3" role="alert">
+        <DismissibleAlert resetKey={loadError} className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3">
           <p>{loadError}</p>
           <button type="button" className="btn-secondary mt-3" onClick={() => { setLoading(true); loadConnections(); }}>Try again</button>
-        </div>
+        </DismissibleAlert>
       )}
       {created && (
-        <div className="space-y-2 animate-slide-up" data-testid="create-success">
-          <div className="bg-green-500/10 border border-green-500/30 text-green-400 text-sm rounded-xl px-4 py-3">
+        <div key={created.id} className="space-y-2 animate-slide-up" data-testid="create-success">
+          {created.successVisible && <Notice onClose={() => dismissCreatedNotice('successVisible')}
+            className="bg-green-500/10 border border-green-500/30 text-green-400 text-sm rounded-xl px-4 py-3">
             ✓ Connected “{created.name}”.
             {typeof created.tables === 'number' && ` ${created.tables} ${created.itemLabel}${created.tables === 1 ? '' : 's'} extracted.`}
-          </div>
-          {created.itemLabel === 'collection' ? (
-            <p className="text-sm text-muted">Use a read-only MongoDB account. Collection discovery does not verify write permissions.</p>
-          ) : created.privilege_warning && <PrivilegeWarning detail={created.privilege_warning} />}
+          </Notice>}
+          {created.warningVisible && (created.itemLabel === 'collection' ? (
+            <Notice duration={10000} onClose={() => dismissCreatedNotice('warningVisible')}
+              className="bg-amber-500/10 border border-amber-500/30 text-amber-300 text-sm rounded-xl px-4 py-3">
+              Use a read-only MongoDB account. Collection discovery does not verify write permissions.
+            </Notice>
+          ) : <PrivilegeWarning detail={created.privilege_warning} onClose={() => dismissCreatedNotice('warningVisible')} />)}
         </div>
       )}
 
@@ -192,9 +208,9 @@ export default function ConnectionPage() {
         <div className="card animate-slide-up">
           <h2 className="text-lg font-semibold text-dark-100 mb-4">Add Database Connection</h2>
           {createError && (
-            <div id="create-connection-error" className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3 mb-4" role="alert">
+            <DismissibleAlert resetKey={createError} onClose={() => setCreateError('')} id="create-connection-error" className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3 mb-4">
               {createError}
-            </div>
+            </DismissibleAlert>
           )}
           <ConnectionForm key={formKey} saving={creating} onSubmit={handleCreate} descriptionId={createError ? 'create-connection-error' : undefined}
                           onCancel={() => setShowForm(false)} />
@@ -239,9 +255,9 @@ export default function ConnectionPage() {
         <Modal title={`Edit “${editing.connection_name}”`} onClose={() => setEditing(null)} busy={editSaving}
                width="max-w-2xl">
           {editError && (
-            <div id="edit-connection-error" className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3 mb-4" role="alert">
+            <DismissibleAlert resetKey={editError} onClose={() => setEditError('')} id="edit-connection-error" className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3 mb-4">
               {editError}
-            </div>
+            </DismissibleAlert>
           )}
           <ConnectionForm initial={editing} saving={editSaving} onSubmit={handleEdit} descriptionId={editError ? 'edit-connection-error' : undefined}
                           onCancel={() => setEditing(null)} />

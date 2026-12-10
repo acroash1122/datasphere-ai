@@ -72,6 +72,10 @@ ANALYSIS_WORDS = {
     'full', 'result', 'results',
 }
 
+# Listing language is not a missing schema concept. Unlike unconditional stop
+# words, these remain linkable when they really name a cached table or column.
+LISTING_WORDS = {'retrieve', 'fetch', 'return', 'record', 'row', 'entry'}
+
 # Built-in generic business synonyms, used only when a word has no direct match and no
 # explicit (per-workspace) synonym. Metric words map to a numeric column by name.
 METRIC_SYNONYMS = {'revenue', 'sale', 'sales', 'turnover', 'income', 'earning', 'earnings'}
@@ -277,7 +281,10 @@ def _value_words(question):
     return out
 
 
-def _is_content(raw):
+def _is_content(raw, schema_json=None):
+    token = singular(raw)
+    if token in LISTING_WORDS and not _direct_candidates(token, schema_json, 100):
+        return False
     return not (raw in STOP or raw in TIME_WORDS or raw in MONTHS or raw in ANALYSIS_WORDS or raw.isdigit()
                 or singular(raw) in STOP or singular(raw) in ANALYSIS_WORDS)
 
@@ -357,7 +364,7 @@ def _group_phrases(q):
 
 
 def _part_tokens(part, schema_json):
-    seq = [singular(t) for t in part.split() if _is_content(t)]
+    seq = [singular(t) for t in part.split() if _is_content(t, schema_json)]
     return _merge_phrases(seq, schema_json)
 
 
@@ -387,7 +394,7 @@ def link_schema(question, schema_json, synonyms=None, threshold=FUZZ_THRESHOLD):
 
     # Content tokens (in question order), multi-word names merged into one token.
     seq = [singular(t) for t in raw
-           if (t in column_words) or (_is_content(t) and t not in op_kw_words)]
+           if (t in column_words) or (_is_content(t, schema_json) and t not in op_kw_words)]
     seq = _merge_phrases(seq, schema_json, extra=syn.keys())
     tokens = list(dict.fromkeys(seq))
 

@@ -6,6 +6,7 @@ import { errorMessage } from '../services/api';
 import LoadingSpinner from '../components/shared/LoadingSpinner';
 import Drawer from '../components/shared/Drawer';
 import Toast, { useToast } from '../components/shared/Toast';
+import DismissibleAlert from '../components/shared/DismissibleAlert';
 import { formatDateTime } from '../components/shared/format';
 
 // ═══════════════════════════════════════════════════════════
@@ -96,7 +97,7 @@ function TraceDrawer({ traceId, onClose }) {
   return (
     <Drawer title="Trace journey" subtitle={traceId} onClose={onClose}>
       {error && (
-        <div className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3" role="alert">{error}</div>
+        <DismissibleAlert resetKey={`${traceId}:${error}`} className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3">{error}</DismissibleAlert>
       )}
       {!events && !error && <div className="py-16"><LoadingSpinner text="Loading trace..." /></div>}
       {events && events.length === 0 && <p className="text-sm text-dark-400">No events recorded for this trace.</p>}
@@ -274,7 +275,7 @@ export default function AuditPage() {
       </form>
 
       {error && (
-        <div className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3" role="alert">{error}</div>
+        <DismissibleAlert resetKey={error} className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3">{error}</DismissibleAlert>
       )}
 
       {/* Table */}

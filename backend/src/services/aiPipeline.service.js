@@ -1,5 +1,6 @@
 const axios  = require('axios');
 const crypto = require('crypto');
+const { readMongoTimingHeader } = require('./mongoTiming');
 
 // A CPU-only model answer can take a minute; stay slow instead of turning into
 // a 502 (plan 0.3, API_CONTRACT.md §4).
@@ -79,22 +80,32 @@ async function getRecommendations(metadata) {
   return response.data;
 }
 
-async function planMongoQuery(question, collections, traceId) {
+async function planMongoQuery(question, collections, traceId, opts = {}) {
   const words = new Set(question.toLowerCase().match(/[a-z0-9_]+/g) ?? []);
-  const namedCollections = collections.filter(({ name }) => words.has(name.toLowerCase()));
+  const namedCollections = opts.collectionName
+    ? collections.filter(({ name }) => name === opts.collectionName)
+    : collections.filter(({ name }) => words.has(name.toLowerCase()));
   const selectedCollections = (namedCollections.length === 1 ? namedCollections : collections).slice(0, 25);
-  const response = await axios.post(
-    `${process.env.AI_SERVICE_URL}/mongo/plan`,
-    { question, collections: selectedCollections },
-    {
-      headers: {
-        'x-service-key': process.env.AI_SERVICE_SECRET,
-        'X-Trace-Id': traceId,
+  try {
+    const response = await axios.post(
+      `${process.env.AI_SERVICE_URL}/mongo/plan`,
+      { question, collections: selectedCollections },
+      {
+        headers: {
+          'x-service-key': process.env.AI_SERVICE_SECRET,
+          'X-Trace-Id': traceId,
+        },
+        timeout: timeoutMs(),
       },
-      timeout: timeoutMs(),
-    },
-  );
-  return response.data?.plan;
+    );
+    const timings = readMongoTimingHeader(response.headers);
+    if (timings) opts.onTiming?.(timings);
+    return response.data?.plan;
+  } catch (err) {
+    const timings = readMongoTimingHeader(err.response?.headers);
+    if (timings) opts.onTiming?.(timings);
+    throw err;
+  }
 }
 
 module.exports = { callAIPipeline, getModelStatus, timeoutMs, DEFAULT_TIMEOUT_MS, getRecommendations, planMongoQuery };

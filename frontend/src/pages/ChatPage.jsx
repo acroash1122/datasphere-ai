@@ -7,6 +7,7 @@ import { errorMessage } from '../services/api';
 import QueryResultCard from '../components/query/QueryResultCard';
 import PinInsightModal from '../components/shared/PinInsightModal';
 import Toast, { useToast } from '../components/shared/Toast';
+import DismissibleAlert from '../components/shared/DismissibleAlert';
 import ConversationList from '../components/query/ConversationList';
 import { getConversations, createConversation, getConversation, renameConversation, deleteConversation, saveTurnChart } from '../services/conversationService';
 import { turnMessages } from '../lib/conversationResponse';
@@ -43,6 +44,15 @@ function failureResponse(err, question) {
   };
 }
 
+const THINKING_MESSAGES = [
+  'Preparing your answer',
+  "Let's see what your data has to say...",
+  'Looking for the story behind the numbers...',
+  'A good question deserves a closer look...',
+  'Turning curiosity into insight...',
+  'Still on it. Thanks for hanging in there!',
+];
+
 function ThinkingCard({ startedAt }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -50,12 +60,13 @@ function ThinkingCard({ startedAt }) {
     return () => clearInterval(t);
   }, []);
   const seconds = Math.max(0, Math.floor((now - startedAt) / 1000));
+  const message = THINKING_MESSAGES[Math.floor(seconds / 8) % THINKING_MESSAGES.length];
   return (
     <div className="answer-surface" data-testid="thinking" role="status" aria-live="polite">
       <div className="flex items-center gap-3">
         <div className="w-5 h-5 border-2 border-dark-600 border-t-primary-500 rounded-full animate-spin" />
         <div>
-          <p className="text-sm font-medium text-dark-200">Preparing your answer</p>
+          <p className="text-sm font-medium text-dark-200">{message}</p>
           <p className="text-xs text-muted mt-0.5">
             Your question is processing. Results will appear when it completes. <span aria-live="off">{seconds}s elapsed.</span>
           </p>
@@ -362,17 +373,18 @@ export default function ChatPage() {
       {!connectionAvailable && <p className="text-sm text-amber-300 mb-2">The original connection is unavailable. Saved results remain readable.</p>}
 
       {connError && (
-        <div className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3 mb-4" role="alert">
+        <DismissibleAlert resetKey={connError} className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3 mb-4">
           {connError}
-        </div>
+        </DismissibleAlert>
       )}
       {(activeConnection?.db_type === 'mongodb' || activeConnection?.privilege_warning) && (
-        <div className="bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs rounded-xl px-4 py-2 mb-4">
+        <DismissibleAlert resetKey={`${activeConnection.id}:${activeConnection.db_type}:${activeConnection.privilege_warning}`}
+          className="bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs rounded-xl px-4 py-2 mb-4">
           <Icon name="warning" size={14} className="inline mr-1" />
           {activeConnection?.db_type === 'mongodb'
             ? 'MongoDB account permissions are unverified. Use a read-only account.'
             : "This connection's user can modify data. Queries still run in a read-only transaction."}
-        </div>
+        </DismissibleAlert>
       )}
 
       {/* Messages */}

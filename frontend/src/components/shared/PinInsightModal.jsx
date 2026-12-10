@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import Modal from './Modal';
+import DismissibleAlert from './DismissibleAlert';
 import { createInsight } from '../../services/insightService';
 import { errorMessage } from '../../services/api';
 
@@ -51,9 +52,9 @@ export default function PinInsightModal({ traceId, chartConfig, defaultTitle = '
           result rows. Opening the insight re-runs the approved query, so everyone in the workspace sees fresh data.
         </p>
         {error && (
-          <div className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3" role="alert">
+          <DismissibleAlert resetKey={error} onClose={() => setError('')} className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3">
             {error}
-          </div>
+          </DismissibleAlert>
         )}
       </form>
     </Modal>

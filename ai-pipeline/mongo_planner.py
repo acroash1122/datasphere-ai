@@ -1,4 +1,5 @@
 import json
+from contextlib import ExitStack
 
 import torch
 from pydantic import BaseModel, ConfigDict, Field
@@ -6,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from local_inference import DeadlineCriteria, generation_slot
 from model_loader import load_model
 from mongo_query_plan import MongoQueryPlan
+from mongo_timing import MongoPlannerTiming
 
 
 class MongoPlanRequest(BaseModel):
@@ -15,7 +17,8 @@ class MongoPlanRequest(BaseModel):
     collections: list[dict] = Field(min_length=1, max_length=25)
 
 
-def propose_mongo_plan(request: MongoPlanRequest) -> MongoQueryPlan | None:
+def propose_mongo_plan(request: MongoPlanRequest, *, timing: MongoPlannerTiming | None = None) -> MongoQueryPlan | None:
+    timing = timing or MongoPlannerTiming()
     metadata = json.dumps(request.collections, ensure_ascii=False)
     messages = [
         {
@@ -47,30 +50,36 @@ def propose_mongo_plan(request: MongoPlanRequest) -> MongoQueryPlan | None:
 
     messages[0]["content"] += "\nFor monthly or by-month questions, put the relevant date field in group_by and set time_bucket to month. For other grouping, omit time_bucket or set it to null."
 
-    with generation_slot() as control:
-        tokenizer, model = load_model()
+    with ExitStack() as stack:
+        # The slot never queues: contention raises InferenceBusy immediately.
+        with timing.stage("model_slot_ms"):
+            control = stack.enter_context(generation_slot())
+        with timing.stage("model_load_wait_ms"):
+            tokenizer, model = load_model()
         control.check()
-        prompt = tokenizer.apply_chat_template(
-            messages, tokenize=False, add_generation_prompt=True,
-        )
-        inputs = tokenizer(prompt, return_tensors="pt", add_special_tokens=False)
-        prompt_length = inputs["input_ids"].shape[-1]
-        if prompt_length > 2500:
-            return None
-
-        inputs = inputs.to(model.device)
-        with torch.inference_mode():
-            output = model.generate(
-                **inputs,
-                max_new_tokens=192,
-                do_sample=False,
-                pad_token_id=tokenizer.pad_token_id or tokenizer.eos_token_id,
-                stopping_criteria=[DeadlineCriteria(control)],
+        with timing.stage("prompt_prepare_ms"):
+            prompt = tokenizer.apply_chat_template(
+                messages, tokenize=False, add_generation_prompt=True,
             )
+            inputs = tokenizer(prompt, return_tensors="pt", add_special_tokens=False)
+            prompt_length = inputs["input_ids"].shape[-1]
+            if prompt_length > 2500:
+                return None
+            inputs = inputs.to(model.device)
+        # This includes model prefill and token generation, not HTTP/model loading.
+        with timing.stage("generation_ms"):
+            with torch.inference_mode():
+                output = model.generate(
+                    **inputs,
+                    max_new_tokens=192,
+                    do_sample=False,
+                    pad_token_id=tokenizer.pad_token_id or tokenizer.eos_token_id,
+                    stopping_criteria=[DeadlineCriteria(control)],
+                )
         control.check()
+
+    with timing.stage("plan_parse_ms"):
         raw = tokenizer.decode(output[0][prompt_length:], skip_special_tokens=True).strip()
-
-    if raw == "null":
-        return None
-
-    return MongoQueryPlan.model_validate_json(raw)
+        if raw == "null":
+            return None
+        return MongoQueryPlan.model_validate_json(raw)

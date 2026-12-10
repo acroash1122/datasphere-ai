@@ -3,6 +3,7 @@ import { useAuth }              from '../context/AuthContext';
 import { getUsers, updateUserRole, updateUserStatus, deleteUser } from '../services/userService';
 import { errorMessage } from '../services/api';
 import LoadingSpinner from '../components/shared/LoadingSpinner';
+import DismissibleAlert from '../components/shared/DismissibleAlert';
 import InvitationPanel from '../components/auth/InvitationPanel';
 import { ROLE_OPTIONS, ROLE_LABELS as ROLE_LABEL } from '../lib/roleLabels';
 
@@ -99,9 +100,9 @@ export default function UsersPage() {
       </div>
 
       {error && (
-        <div className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3" role="alert">
+        <DismissibleAlert resetKey={error} className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3">
           {error}
-        </div>
+        </DismissibleAlert>
       )}
 
       {actionError && (

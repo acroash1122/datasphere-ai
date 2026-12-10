@@ -510,3 +510,21 @@ def test_run_clarify_over_http(client, fake_gen):
     assert body['status'] == 'CLARIFY'
     assert body['clarify_message']
     assert gen.calls == []
+
+
+def test_retrieve_all_students_reaches_generation_and_read_only_validation(client, fake_gen):
+    school = {'tables': [{'name': 'students', 'columns': [
+        col('student_id', 'integer', pk=True), col('full_name', 'text'), col('department', 'text'),
+    ]}]}
+    gen = fake_gen('SELECT * FROM students')
+    body = client.post('/pipeline/run', headers=KEY, json={
+        **BODY, 'user_prompt': 'Retrieve all records from the students table.', 'schema_json': school,
+    }).json()
+    assert body['status'] == 'APPROVED', body
+    assert body['intent']['intent'] == 'LIST'
+    assert body['intent']['confidence'] == 1.0
+    assert body['plan']['tables'] == ['students']
+    assert len(gen.calls) == 1
+    assert ' '.join(body['sql_query'].split()) == 'SELECT * FROM students LIMIT 1000'
+    assert body['validation']['status'] == 'APPROVED'
+    assert body['external_calls'] == 0

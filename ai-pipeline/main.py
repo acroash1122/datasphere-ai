@@ -18,6 +18,7 @@ import llm_fallback
 import model_loader
 from local_inference import generation_lock, InferenceBusy, InferenceTimeout
 from mongo_planner import MongoPlanRequest, propose_mongo_plan
+from mongo_timing import MongoPlannerTiming
 from pydantic import ValidationError
 from graph import run_pipeline
 from recommendations import RecommendationRequest, RecommendationResponse, recommend
@@ -156,18 +157,32 @@ async def run_query_pipeline(request: QueryRequest,
 
 
 @app.post('/mongo/plan')
-def plan_mongo_query(request: MongoPlanRequest, x_service_key: Optional[str] = Header(None)):
+def plan_mongo_query(request: MongoPlanRequest, x_service_key: Optional[str] = Header(None),
+                    x_trace_id: Optional[str] = Header(None)):
     verify_service_key(x_service_key)
     try:
-        plan = propose_mongo_plan(request)
+        trace_id = str(uuid.UUID(x_trace_id))
+    except (ValueError, TypeError, AttributeError):
+        trace_id = str(uuid.uuid4())
+    timing = MongoPlannerTiming(trace_id)
+    outcome = 'error'
+    try:
+        plan = propose_mongo_plan(request, timing=timing)
+        outcome = 'planned' if plan else 'no_plan'
+        return JSONResponse({'plan': plan.model_dump() if plan else None}, headers=timing.headers())
     except InferenceBusy:
-        raise HTTPException(status_code=503, detail='The AI model is busy.')
+        outcome = 'busy'
+        raise HTTPException(status_code=503, detail='The AI model is busy.', headers=timing.headers())
     except InferenceTimeout:
-        raise HTTPException(status_code=504, detail='MongoDB planning timed out.')
+        outcome = 'timeout'
+        raise HTTPException(status_code=504, detail='MongoDB planning timed out.', headers=timing.headers())
     except ValidationError:
-        plan = None
-
-    return {'plan': plan.model_dump() if plan else None}
+        outcome = 'invalid_output'
+        return JSONResponse({'plan': None}, headers=timing.headers())
+    except Exception:
+        raise HTTPException(status_code=500, detail='MongoDB planning failed.', headers=timing.headers())
+    finally:
+        timing.finish(outcome)
 
 
 @app.get('/health')

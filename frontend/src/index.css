@@ -315,6 +315,9 @@ input[class]:focus, select[class]:focus, textarea[class]:focus { border-color: v
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 .animate-fade-in, .animate-slide-up { animation: fadeIn 120ms ease-out; }
 .animate-pulse-glow { animation: none; }
+@keyframes noticeCountdown { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+.notice-countdown { transform-origin: left; animation: noticeCountdown var(--notice-duration) linear forwards; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  .notice-countdown { animation-duration: var(--notice-duration) !important; animation-timing-function: steps(10, end); }
 }

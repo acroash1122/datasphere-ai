@@ -78,7 +78,7 @@ See [backend/scripts/demo-db/README.md](backend/scripts/demo-db/README.md).
 ## Run (three terminals)
 
 ```powershell
-cd ai-pipeline; .\venv\Scripts\python.exe -m uvicorn main:app --port 8000   # 1–2 min to load the model
+cd ai-pipeline; .\venv\Scripts\python.exe start.py   # starts the AI service or detects an existing instance
 cd backend;  npm.cmd run dev
 cd frontend; npm.cmd run dev
 ```
@@ -99,6 +99,12 @@ invitation submission reports a failure and remains available for resend/revoke.
 The Windows commands use `npm.cmd` and the venv interpreter directly, so PowerShell's
 script execution policy does not block npm or virtual-environment activation. On Unix
 use `npm` and `venv/bin/python`.
+
+If sign-in or registration reports that the server is unavailable, check the backend terminal first.
+The backend loads `backend/.env` regardless of the launch directory and reports missing database
+settings or `JWT_SECRET` before starting. Set `SYSTEM_DB_HOST`, `SYSTEM_DB_NAME`,
+`SYSTEM_DB_USER`, and `SYSTEM_DB_PASS` to your PostgreSQL credentials, ensure that database
+exists, then restart the backend. The AI service is not required for sign-in or registration.
 
 **First use:** register. Registering creates your own workspace with you as its **Admin**.
 Then add a connection (for the demo DB: database `datasphere_demo`, user `datasphere_ro`,

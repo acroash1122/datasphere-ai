@@ -12,6 +12,10 @@ const historyService      = require('../services/conversation.service');
 const { decrypt } = require('../services/encryption.service');
 const { countMongoDocuments, sumMongoSalesByRegion, runMongoAggregation } = require('../services/mongoConnection');
 const { compileMongoPlan } = require('../services/mongoPlan');
+const { performance } = require('node:perf_hooks');
+const { createMongoTiming } = require('../services/mongoTiming');
+const { planMongoRules, matchDirectMongoRule, reviewMongoPlan } = require('../services/mongoRulesPlanner');
+const { mongoPlannerFailure } = require('../services/mongoPlannerFailure');
 
 // Ask + rerun (plan Phase 4 / 5, API_CONTRACT.md §3).
 //
@@ -165,99 +169,8 @@ async function refuseExecution({ req, conn, traceId, sql, reason, message, extra
 // { question, connection_id } → pipeline → (if APPROVED) read-only execution.
 // The connection was checked against the caller's workspace by
 // loadConnectionFrom(req => req.body.connection_id) → req.dbConnection.
-function parseMonthlyMongoCount(question) {
-  const match = /^count\s+(\w+)\s+with\s+(?:a\s+)?(\w+)\s+greater\s+than\s+(\d+(?:\.\d+)?)\s+and\s+(?:an?\s+)?(\w+)\s+in\s+([a-z]+)\s+(\d{4})[.!?]?$/i
-    .exec(question.trim());
-  if (!match) return null;
-
-  const [, collection, amountField, amount, dateField, monthName, year] = match;
-  const months = ['january', 'february', 'march', 'april', 'may', 'june',
-    'july', 'august', 'september', 'october', 'november', 'december'];
-  const month = months.indexOf(monthName.toLowerCase());
-  if (month === -1 || Number(year) < 1000 || Number(year) > 9998) return null;
-
-  const boundary = offset => new Date(Date.UTC(Number(year), month + offset, 1))
-    .toISOString().slice(0, 10);
-
-  return {
-    collection,
-    operation: 'count',
-    measure_field: null,
-    group_by: null,
-    filters: [
-      { field: amountField, operator: 'gt', value: Number(amount) },
-      { field: dateField, operator: 'gte', value: boundary(0) },
-      { field: dateField, operator: 'lt', value: boundary(1) },
-    ],
-  };
-}
-
-function parseGroupedMonthlyMongoCount(question) {
-  const match = /^count\s+(?:(completed|pending|shipped|cancelled)\s+)?([a-z_]\w*)\s+(?:in\s+each|by)\s+([a-z_]\w*)\s+where\s+([a-z_]\w*)\s+(?:is\s+)?greater\s+than\s+(\d+(?:\.\d+)?)\s+and\s+([a-z_]\w*)\s+(?:is\s+)?in\s+([a-z]+)\s+(\d{4})[.?!]?$/i.exec(question.trim());
-  if (!match) return null;
-
-  const [, status, collection, group, amountField, amount, dateField, monthName, year] = match;
-  const months = [
-    'january', 'february', 'march', 'april', 'may', 'june',
-    'july', 'august', 'september', 'october', 'november', 'december',
-  ];
-  const month = months.indexOf(monthName.toLowerCase());
-  const threshold = Number(amount);
-  if (month < 0 || Number(year) < 100 || !Number.isFinite(threshold)) return null;
-
-  const boundary = offset => new Date(Date.UTC(Number(year), month + offset, 1))
-    .toISOString().slice(0, 10);
-
-  return {
-    collection,
-    operation: 'count',
-    measure_field: null,
-    group_by: group,
-    filters: [
-      { field: amountField, operator: 'gt', value: threshold },
-      { field: dateField, operator: 'gte', value: boundary(0) },
-      { field: dateField, operator: 'lt', value: boundary(1) },
-      ...(status ? [{ field: 'status', operator: 'eq', value: status.toLowerCase() }] : []),
-    ],
-  };
-}
-
-function parseMonthlyRegionSalesRanking(question) {
-  const match = /^(?:show\s+)?(?:the\s+)?(top|bottom)\s+(\d+)\s+regions\s+by\s+total\s+sales\s+from\s+(completed|pending|shipped|cancelled)\s+orders\s+in\s+([a-z]+)\s+(\d{4})(?:,\s*(highest|lowest)\s+sales\s+first)?[.!?]?$/i
-    .exec(question.trim());
-  if (!match) return null;
-
-  const [, rank, size, status, monthName, year, explicitOrder] = match;
-  const limit = Number(size);
-  const highestFirst = rank.toLowerCase() === 'top';
-  if (!Number.isInteger(limit) || limit < 1 || limit > 100) return null;
-  if (explicitOrder && explicitOrder.toLowerCase() !== (highestFirst ? 'highest' : 'lowest')) {
-    return null;
-  }
-
-  const months = ['january', 'february', 'march', 'april', 'may', 'june',
-    'july', 'august', 'september', 'october', 'november', 'december'];
-  const month = months.indexOf(monthName.toLowerCase());
-  if (month < 0 || Number(year) < 1000 || Number(year) > 9998) return null;
-  const boundary = offset => new Date(Date.UTC(Number(year), month + offset, 1))
-    .toISOString().slice(0, 10);
-
-  return {
-    collection: 'orders',
-    operation: 'sum',
-    measure_field: 'total',
-    group_by: 'region',
-    sort: highestFirst ? 'desc' : 'asc',
-    limit,
-    filters: [
-      { field: 'status', operator: 'eq', value: status.toLowerCase() },
-      { field: 'order_date', operator: 'gte', value: boundary(0) },
-      { field: 'order_date', operator: 'lt', value: boundary(1) },
-    ],
-  };
-}
-
 exports.ask = async (req, res) => {
+  const requestStartedAt = performance.now();
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
     return res.status(422).json({ error: errors.array()[0].msg });
@@ -311,71 +224,125 @@ exports.ask = async (req, res) => {
     }
 
     if (conn.db_type === 'mongodb') {
-      const match = /^how many\s+(.+?)\s+are\s+(there|completed|pending|shipped|cancelled)\??$/i.exec(question.trim());
-      const requestedStatus = match?.[2].toLowerCase();
-      const statusFilter = requestedStatus === 'there' ? undefined : requestedStatus;
-      const salesByRegion = /^(?:show\s+)?total\s+sales\s+by\s+region[.?!]?$/i.test(question.trim());
-      const collectionName = salesByRegion ? 'orders' : match?.[1].trim();
-      let collection = cache.schema_json?.collections?.find(({ name }) => name === collectionName);
-      let plan;
-      let compiled;
-      const collections = cache.schema_json?.collections ?? [];
+      const timing = createMongoTiming(traceId, requestStartedAt);
+      const stopPlanning = timing.start('planning_ms');
+      let outcome = 'error';
+      let failureCategory = 'internal_error';
+      let upstreamStatus;
+      try {
+        const schema = cache.schema_json;
+        const collections = schema?.collections ?? [];
+        const direct = matchDirectMongoRule(question, schema);
+        const salesByRegion = direct?.salesByRegion ?? false;
+        const statusFilter = direct?.statusFilter;
+        let collection = direct?.collection;
+        let plan;
+        let compiled;
+        let extractedConstraints;
 
-      if (!collection && !salesByRegion && collections.length) {
-        try {
-          plan = parseMonthlyRegionSalesRanking(question)
-            ?? parseGroupedMonthlyMongoCount(question)
-            ?? parseMonthlyMongoCount(question)
-            ?? await aiPipeline.planMongoQuery(question, collections, traceId);
-        } catch {
-          return reply(503, {
-            status: 'ERROR', trace_id: traceId, question,
-            message: 'The MongoDB planner is unavailable. Check the AI service and try again.',
+        if (!direct) {
+          timing.path('structured_rule');
+          const decision = planMongoRules(question, schema);
+          if (['clarify', 'unsupported'].includes(decision.kind)) {
+            stopPlanning();
+            outcome = decision.kind === 'unsupported' ? 'unsupported' : 'clarify';
+            failureCategory = decision.kind === 'unsupported' ? 'unsupported_operation' : 'ambiguous';
+            return await reply(200, { status: 'CLARIFY', trace_id: traceId, question, message: decision.message });
+          }
+          if (decision.kind === 'planned') plan = decision.plan;
+          else if (collections.length) {
+            extractedConstraints = decision.constraints;
+            timing.path('qwen');
+            const stopUpstream = timing.start('upstream_request_ms');
+            try {
+              plan = await aiPipeline.planMongoQuery(question, collections, traceId, {
+                onTiming: timing.python, collectionName: extractedConstraints?.collection,
+              });
+              upstreamStatus = 200;
+            } catch (err) {
+              stopUpstream();
+              const failure = mongoPlannerFailure(err);
+              outcome = 'planner_failed';
+              failureCategory = failure.category;
+              upstreamStatus = failure.upstreamStatus;
+              stopPlanning();
+              return await reply(failure.httpStatus, {
+                status: 'ERROR', trace_id: traceId, question, message: failure.message,
+              });
+            } finally { stopUpstream(); }
+          }
+        }
+        stopPlanning();
+
+        if (!direct && !plan) {
+          outcome = 'clarify';
+          failureCategory = 'no_plan';
+          return await reply(200, {
+            status: 'CLARIFY', trace_id: traceId, question,
+            message: 'Could not build a MongoDB query from this question. Specify the collection, filters, and any grouping field.',
           });
         }
 
-        if (plan) {
-          try {
-            compiled = compileMongoPlan(plan, cache.schema_json);
-            collection = collections.find(({ name }) => name === compiled.collection);
-          } catch (err) {
-            logger.warn('MongoDB plan rejected', { trace_id: traceId, reason: err.message });
-            return reply(200, {
-              status: 'CLARIFY', trace_id: traceId, question,
-              message: 'Specify the collection, the field to group by, and any filters.',
-            });
+        const stopCompile = timing.start('validation_compile_ms');
+        try {
+          if (!direct && extractedConstraints) {
+            const review = reviewMongoPlan(plan, extractedConstraints);
+            if (!review.ok) {
+              stopCompile();
+              outcome = 'constraint_rejected';
+              failureCategory = 'constraint_mismatch';
+              await audit.record({ ...base, eventType: 'CLARIFY', payload: { reason: 'constraint_mismatch' } });
+              return await reply(200, { status: 'CLARIFY', trace_id: traceId, question, message: review.message });
+            }
           }
+          // Validate identifiers/types on legacy shortcuts too. Their existing
+          // executors and audit formats stay intact. For the sales shortcut,
+          // the executor still includes BOTH completed and shipped orders;
+          // the template checks the status field's type, not that fixed set.
+          const validationPlan = plan ?? (salesByRegion ? {
+            collection: 'orders', operation: 'sum', measure_field: 'total', group_by: 'region',
+            filters: [{ field: 'status', operator: 'eq', value: 'completed' }],
+          } : {
+            collection: collection.name, operation: 'count', measure_field: null, group_by: null,
+            filters: statusFilter ? [{ field: 'status', operator: 'eq', value: statusFilter }] : [],
+          });
+          const validated = compileMongoPlan(validationPlan, schema);
+          if (!direct) {
+            compiled = validated;
+            collection = collections.find(item => item.name === compiled.collection);
+          }
+        } catch {
+          stopCompile();
+          outcome = 'compilation_rejected';
+          failureCategory = 'invalid_plan';
+          return await reply(200, {
+            status: 'CLARIFY', trace_id: traceId, question,
+            message: salesByRegion
+              ? 'Sales by region requires region, status, and total fields in orders. Refresh the connection schema.'
+              : 'Specify the collection, the field to group by, and any filters.',
+          });
+        } finally { stopCompile(); }
+
+        const current = await DatabaseConnection.findOne({
+          where: { id: conn.id, workspace_id: req.user.workspaceId, deleted_at: null },
+        });
+        if (!current || !sameSettings(conn, current)) {
+          outcome = 'connection_changed';
+          failureCategory = 'connection_changed';
+          return await reply(409, {
+            status: 'ERROR', trace_id: traceId, question, message: MESSAGES.CONNECTION_CHANGED,
+          });
         }
-      }
-      if (salesByRegion && (!collection || !['region', 'status', 'total'].every(
-        name => collection.fields?.some(field => field.name === name),
-      ))) {
-        return reply(200, {
-          status: 'CLARIFY', trace_id: traceId, question,
-          message: 'Sales by region requires region, status, and total fields in orders. Refresh the connection schema.',
+        const result = await executeMongo({
+          current, plan, compiled, collection, statusFilter, salesByRegion, base, question, timing,
         });
+        outcome = result.status === 'EXECUTED' ? 'executed' : 'execution_failed';
+        failureCategory = result.status === 'EXECUTED' ? undefined : 'execution_error';
+        return await reply(200, result);
+      } finally {
+        stopPlanning();
+        timing.finish(outcome, failureCategory, upstreamStatus);
       }
-
-      if (!collection) {
-        return reply(200, {
-          status: 'CLARIFY', trace_id: traceId, question,
-          message: 'Could not build a MongoDB query from this question. Specify the collection, filters, and any grouping field.',
-        });
-      }
-
-      const current = await DatabaseConnection.findOne({
-        where: { id: conn.id, workspace_id: req.user.workspaceId, deleted_at: null },
-      });
-      if (!current || !sameSettings(conn, current)) {
-        return reply(409, {
-          status: 'ERROR', trace_id: traceId, question,
-          message: MESSAGES.CONNECTION_CHANGED,
-        });
-      }
-
-      return reply(200, await executeMongo({
-        current, plan, compiled, collection, statusFilter, salesByRegion, base, question,
-      }));
     }
 
     // 2. AI pipeline (180 s default timeout, x-service-key + X-Trace-Id). A network
@@ -523,11 +490,12 @@ exports.ask = async (req, res) => {
   }
 };
 
-async function executeMongo({ current, plan, compiled, collection, statusFilter, salesByRegion, base, question }) {
+async function executeMongo({ current, plan, compiled, collection, statusFilter, salesByRegion, base, question, timing }) {
   const { traceId } = base;
   const started = Date.now();
   const operation = compiled ? plan.operation : salesByRegion ? 'sumSalesByRegion' : 'countDocuments';
   let rows;
+  const stopExecution = timing?.start('execution_ms');
   try {
     const config = {
       host: current.host,
@@ -552,6 +520,7 @@ async function executeMongo({ current, plan, compiled, collection, statusFilter,
       rows = [[await countMongoDocuments(config, collection.name, statusFilter)]];
     }
   } catch {
+    stopExecution?.();
     const message = 'Could not run the MongoDB query. Check the connection and refresh its schema.';
     await audit.record({
       ...base, eventType: 'EXEC_FAILED', severity: 'ERROR',
@@ -560,6 +529,7 @@ async function executeMongo({ current, plan, compiled, collection, statusFilter,
     return { status: 'EXEC_FAILED', trace_id: traceId, question, message };
   }
 
+  stopExecution?.();
   const durationMs = Date.now() - started;
   const mongoQuery = compiled
     ? {

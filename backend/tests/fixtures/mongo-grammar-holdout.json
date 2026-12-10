@@ -1,0 +1,262 @@
+{
+  "schema": {
+    "collections": [
+      {
+        "name": "invoices",
+        "fields": [
+          {
+            "name": "cost",
+            "types": [
+              "number"
+            ]
+          },
+          {
+            "name": "category",
+            "types": [
+              "string"
+            ]
+          },
+          {
+            "name": "issued_at",
+            "types": [
+              "date"
+            ]
+          },
+          {
+            "name": "status",
+            "types": [
+              "string"
+            ]
+          },
+          {
+            "name": "verified",
+            "types": [
+              "boolean"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "docs": [
+    {
+      "_id": 1,
+      "cost": 100,
+      "category": "A",
+      "issued_at": {
+        "$date": "2026-01-02T00:00:00Z"
+      },
+      "status": "paid",
+      "verified": true
+    },
+    {
+      "_id": 2,
+      "cost": 500,
+      "category": "B",
+      "issued_at": {
+        "$date": "2026-01-10T00:00:00Z"
+      },
+      "status": "open",
+      "verified": false
+    },
+    {
+      "_id": 3,
+      "cost": 300,
+      "category": "A",
+      "issued_at": {
+        "$date": "2026-02-02T00:00:00Z"
+      },
+      "status": "paid",
+      "verified": true
+    },
+    {
+      "_id": 4,
+      "cost": 800,
+      "category": "B",
+      "issued_at": {
+        "$date": "2026-02-11T00:00:00Z"
+      },
+      "status": "paid",
+      "verified": false
+    }
+  ],
+  "cases": [
+    {
+      "id": "held-status-numeric-group",
+      "question": "Count paid invoices, grouped by category, with cost at least 300.",
+      "expected": {
+        "collection": "invoices",
+        "operation": "count",
+        "measure_field": null,
+        "group_by": "category",
+        "filters": [
+          {
+            "field": "status",
+            "operator": "eq",
+            "value": "paid"
+          },
+          {
+            "field": "cost",
+            "operator": "gte",
+            "value": 300
+          }
+        ]
+      }
+    },
+    {
+      "id": "held-sum-group-first",
+      "question": "Sum cost from invoices by category where status equals paid and cost < 800.",
+      "expected": {
+        "collection": "invoices",
+        "operation": "sum",
+        "measure_field": "cost",
+        "group_by": "category",
+        "filters": [
+          {
+            "field": "status",
+            "operator": "eq",
+            "value": "paid"
+          },
+          {
+            "field": "cost",
+            "operator": "lt",
+            "value": 800
+          }
+        ]
+      }
+    },
+    {
+      "id": "held-monthly",
+      "question": "Show the number of paid invoices by month.",
+      "expected": {
+        "collection": "invoices",
+        "operation": "count",
+        "measure_field": null,
+        "group_by": "issued_at",
+        "filters": [
+          {
+            "field": "status",
+            "operator": "eq",
+            "value": "paid"
+          }
+        ],
+        "time_bucket": "month"
+      }
+    },
+    {
+      "id": "held-month-and-threshold",
+      "question": "Count invoices where cost is greater than 100 and issued_at is in February 2026, grouped by category.",
+      "expected": {
+        "collection": "invoices",
+        "operation": "count",
+        "measure_field": null,
+        "group_by": "category",
+        "filters": [
+          {
+            "field": "cost",
+            "operator": "gt",
+            "value": 100
+          },
+          {
+            "field": "issued_at",
+            "operator": "gte",
+            "value": "2026-02-01"
+          },
+          {
+            "field": "issued_at",
+            "operator": "lt",
+            "value": "2026-03-01"
+          }
+        ]
+      }
+    },
+    {
+      "id": "held-ranking",
+      "question": "Show the bottom 1 categorys by sum of cost from paid invoices in February 2026.",
+      "expected": {
+        "collection": "invoices",
+        "operation": "sum",
+        "measure_field": "cost",
+        "group_by": "category",
+        "filters": [
+          {
+            "field": "status",
+            "operator": "eq",
+            "value": "paid"
+          },
+          {
+            "field": "issued_at",
+            "operator": "gte",
+            "value": "2026-02-01"
+          },
+          {
+            "field": "issued_at",
+            "operator": "lt",
+            "value": "2026-03-01"
+          }
+        ],
+        "sort": "asc",
+        "limit": 1
+      }
+    },
+    {
+      "id": "held-boolean",
+      "question": "Count invoices with verified = true by category.",
+      "expected": {
+        "collection": "invoices",
+        "operation": "count",
+        "measure_field": null,
+        "group_by": "category",
+        "filters": [
+          {
+            "field": "verified",
+            "operator": "eq",
+            "value": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "held-date-inclusivity",
+      "question": "Sum cost from invoices grouped by category where issued_at >= 2026-02-01 and issued_at < 2026-03-01.",
+      "expected": {
+        "collection": "invoices",
+        "operation": "sum",
+        "measure_field": "cost",
+        "group_by": "category",
+        "filters": [
+          {
+            "field": "issued_at",
+            "operator": "gte",
+            "value": "2026-02-01"
+          },
+          {
+            "field": "issued_at",
+            "operator": "lt",
+            "value": "2026-03-01"
+          }
+        ]
+      }
+    },
+    {
+      "id": "held-median",
+      "question": "Show median cost from invoices by category.",
+      "kind": "unsupported"
+    },
+    {
+      "id": "held-conflict",
+      "question": "Count invoices with cost > 500 and cost <= 100.",
+      "kind": "clarify"
+    },
+    {
+      "id": "held-exclusion",
+      "question": "Count paid invoices by category excluding verified records.",
+      "kind": "unsupported"
+    },
+    {
+      "id": "held-fallback",
+      "question": "Could you count paid invoices grouped by category with cost greater than 100?",
+      "kind": "unmatched"
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 import Modal from './Modal';
+import DismissibleAlert from './DismissibleAlert';
 
 // Destructive-action confirmation built on Modal.
 export default function ConfirmDialog({
@@ -17,10 +18,9 @@ export default function ConfirmDialog({
       </>}>
       {message && <p className="text-sm text-dark-300">{message}</p>}
       {error && (
-        <div className="mt-4 bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3"
-             role="alert">
+        <DismissibleAlert resetKey={error} className="mt-4 bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3">
           {error}
-        </div>
+        </DismissibleAlert>
       )}
     </Modal>
   );

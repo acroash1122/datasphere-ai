@@ -18,7 +18,7 @@
 const path    = require('path');
 const winston = require('winston');
 const { MASK, isSecretKey, redactString, redactValue } = require('../utils/redact');
-require('dotenv').config();
+require('./env');
 
 const env      = process.env.NODE_ENV || 'development';
 const LOG_DIR  = process.env.LOG_DIR || path.join(__dirname, '..', '..', 'logs');

@@ -1,5 +1,5 @@
 const { Sequelize } = require('sequelize');
-require('dotenv').config();   // never overrides variables already set (tests set their own)
+require('./env');   // never overrides variables already set (tests set their own)
 
 const sequelize = new Sequelize(
   process.env.SYSTEM_DB_NAME,

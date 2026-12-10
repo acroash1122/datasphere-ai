@@ -1,4 +1,4 @@
-require('dotenv').config();
+const { validateStartupEnv } = require('./config/env');
 
 /**
  * Startup: run pending migrations (Umzug — replaces sequelize.sync()),
@@ -13,6 +13,7 @@ const logger                   = require('./config/logger');
 const PORT = process.env.PORT || 5000;
 
 async function start() {
+  validateStartupEnv();
   await sequelize.authenticate();
   const applied = await runMigrations(sequelize);
   await seedRoles();          // ensure ROLE_ADMIN / ROLE_EDITOR / ROLE_VIEWER exist

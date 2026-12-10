@@ -7,6 +7,7 @@ import { useAuth, homePathFor } from '../context/AuthContext';
 import { registerUser } from '../services/authService';
 import { errorMessage } from '../services/api';
 import PasswordInput from '../components/auth/PasswordInput';
+import DismissibleAlert from '../components/shared/DismissibleAlert';
 
 // Registration always creates a new workspace with the registrant as its Admin
 // (API_CONTRACT §0). Team members are added by that Admin from the Users page.
@@ -50,10 +51,10 @@ export default function RegisterPage() {
         {/* Form Card */}
         <div className="auth-card space-y-5">
           {error && (
-            <div className="bg-red-500/10 border border-red-500/30 text-red-400
+            <DismissibleAlert resetKey={error} onClose={() => setError('')} className="bg-red-500/10 border border-red-500/30 text-red-400
                            text-sm rounded-xl px-4 py-3 animate-fade-in" role="alert" id="registration-error">
               {error}
-            </div>
+            </DismissibleAlert>
           )}
 
           {/* What registering does */}

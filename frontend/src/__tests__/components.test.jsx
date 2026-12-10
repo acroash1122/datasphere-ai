@@ -127,6 +127,19 @@ describe('ValidationPanel', () => {
 });
 
 describe('QueryResultCard', () => {
+  it.each([
+    ['CLARIFY', 'clarify'], ['BLOCKED', 'blocked'], ['ERROR', 'error'],
+  ])('lets the user dismiss a %s banner while keeping the trace and response status', (status, testId) => {
+    const response = { status, trace_id: 'dismiss-test-trace', message: 'Check this question' };
+    const { rerender } = render(<QueryResultCard response={response} />);
+    fireEvent.click(within(screen.getByTestId(testId)).getByRole('button', { name: 'Dismiss notification' }));
+    expect(screen.queryByTestId(testId)).not.toBeInTheDocument();
+    expect(screen.getByTestId('query-result')).toHaveAttribute('data-status', status);
+    expect(screen.getByText('trace dismiss-test-trace')).toBeInTheDocument();
+    rerender(<QueryResultCard response={{ ...response, trace_id: 'new-question-trace' }} />);
+    expect(screen.getByTestId(testId)).toBeInTheDocument();
+  });
+
   const executed = {
     trace_id: '11111111-1111-1111-1111-111111111111',
     status: 'EXECUTED',

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import ChartView from '../charts/ChartView';
 import ValidationPanel from './ValidationPanel';
 import Icon from '../shared/Icon';
+import DismissibleAlert from '../shared/DismissibleAlert';
 
 // ═══════════════════════════════════════════════════════════
 // QueryResultCard — renders one POST /api/ask response
@@ -108,19 +109,19 @@ export default function QueryResultCard({ response, onPin, onRefreshSchema, read
     </>);
   } else if (status === 'CLARIFY') {
     body = (
-      <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-3" data-testid="clarify" role="status">
+      <DismissibleAlert resetKey={`${traceId}:${clarifyMessage || message}`} className="bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-3" data-testid="clarify" role="status">
         <p className="font-semibold text-amber-400 text-sm mb-1">Need clarification</p>
         <p className="text-amber-300/80 text-sm">{clarifyMessage || message || 'Could you rephrase the question with more detail?'}</p>
-      </div>
+      </DismissibleAlert>
     );
   } else if (status === 'BLOCKED') {
     const reason = validation?.errors?.length ? validation.errors.join('; ') : message;
     body = (<>
-      <div className="bg-red-500/10 border border-red-500/30 rounded-xl px-4 py-3" data-testid="blocked" role="alert">
+      <DismissibleAlert resetKey={`${traceId}:${reason}`} className="bg-red-500/10 border border-red-500/30 rounded-xl px-4 py-3" data-testid="blocked">
         <p className="font-semibold text-red-400 text-sm mb-1">Blocked for safety</p>
         {reason && <p className="text-red-300/80 text-sm">{reason}</p>}
         <p className="text-red-300 text-xs mt-2">Nothing was executed. DataSphere only runs read-only queries.</p>
-      </div>
+      </DismissibleAlert>
       {details}
     </>);
   } else if (status === 'PENDING') {
@@ -128,13 +129,13 @@ export default function QueryResultCard({ response, onPin, onRefreshSchema, read
   } else {
     // FAILED | EXEC_FAILED | ERROR (and anything unexpected)
     body = (<>
-      <div className="bg-red-500/10 border border-red-500/30 rounded-xl px-4 py-3" data-testid="error" role="alert">
+      <DismissibleAlert resetKey={`${traceId}:${status}:${message || error}`} className="bg-red-500/10 border border-red-500/30 rounded-xl px-4 py-3" data-testid="error">
         <p className="font-semibold text-red-400 text-sm mb-1">
           {status === 'EXEC_FAILED' ? 'The query could not be executed' : status === 'FAILED' ? 'Could not generate a valid query' : 'Something went wrong'}
         </p>
         <p className="text-red-300/80 text-sm">{message || error || 'An error occurred.'}</p>
         {suggestRefresh && onRefreshSchema && <RefreshButton onRefresh={() => onRefreshSchema(response)} />}
-      </div>
+      </DismissibleAlert>
       {details}
     </>);
   }

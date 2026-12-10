@@ -8,6 +8,7 @@ import { errorMessage } from '../services/api';
 import ChartView from '../components/charts/ChartView';
 import { RefreshButton } from '../components/query/QueryResultCard';
 import LoadingSpinner from '../components/shared/LoadingSpinner';
+import DismissibleAlert from '../components/shared/DismissibleAlert';
 import { formatDateTime, formatDay } from '../components/shared/format';
 
 // ═══════════════════════════════════════════════════════════
@@ -130,13 +131,13 @@ export default function InsightDetailPage() {
         )}
 
         {runError && (
-          <div className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3" role="alert">
+          <DismissibleAlert resetKey={runError} className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3">
             {runError}
-          </div>
+          </DismissibleAlert>
         )}
 
         {runFailed && !running && (
-          <div className="bg-red-500/10 border border-red-500/30 rounded-xl px-4 py-3" role="alert"
+          <DismissibleAlert resetKey={`${id}:${run.ranAt}`} className="bg-red-500/10 border border-red-500/30 rounded-xl px-4 py-3"
                data-testid="run-failed" data-status={run.status || 'ERROR'}>
             <p className="font-semibold text-red-400 text-sm mb-1">
               {FAILURE_TITLE[run.status] || FAILURE_TITLE.ERROR}
@@ -156,7 +157,7 @@ export default function InsightDetailPage() {
                 The database may have changed. Ask an Analyst or Administrator to refresh the schema.
               </p>
             ))}
-          </div>
+          </DismissibleAlert>
         )}
 
         {result && (

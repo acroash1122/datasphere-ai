@@ -8,6 +8,7 @@ import { errorMessage } from '../services/api';
 import LoadingSpinner from '../components/shared/LoadingSpinner';
 import ConfirmDialog from '../components/shared/ConfirmDialog';
 import Toast, { useToast } from '../components/shared/Toast';
+import DismissibleAlert from '../components/shared/DismissibleAlert';
 import { formatDay } from '../components/shared/format';
 
 // ═══════════════════════════════════════════════════════════
@@ -168,9 +169,9 @@ function InsightBoard({ storageKey }) {
       <p className="sr-only" role="status">{announcement}</p>
 
       {error && (
-        <div className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3" role="alert">
+        <DismissibleAlert resetKey={error} className="bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3">
           {error}
-        </div>
+        </DismissibleAlert>
       )}
 
       {!error && insights.length === 0 ? (

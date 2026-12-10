@@ -1,4 +1,4 @@
-require('dotenv').config();
+require('./config/env');
 
 /**
  * Builds and exports the Express app. No listen(), no DB sync, no migrations —

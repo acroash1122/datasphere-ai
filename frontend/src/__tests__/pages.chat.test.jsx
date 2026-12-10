@@ -68,6 +68,24 @@ async function askQuestion(text) {
 }
 
 describe('ChatPage', () => {
+  it.each(['postgresql', 'mongodb'])('dismisses the %s permission warning without changing the connection or Ask state', async dbType => {
+    signIn('editor');
+    getConnections.mockResolvedValue(res({ connections: conns.map(c => ({ ...c, db_type: dbType, privilege_warning: 'Role can modify data' })) }));
+    renderPage(<ChatPage />, { route: '/chat', path: '/chat?connection=c-1' });
+    const warningText = dbType === 'mongodb'
+      ? 'MongoDB account permissions are unverified. Use a read-only account.'
+      : "This connection's user can modify data. Queries still run in a read-only transaction.";
+    const warning = (await screen.findByText(warningText)).closest('[role="alert"]');
+    await waitFor(() => expect(screen.getByLabelText('Question')).toBeEnabled());
+    fireEvent.click(within(warning).getByRole('button', { name: 'Dismiss notification' }));
+    expect(screen.queryByText(warningText)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Connection')).toHaveValue('c-1');
+    expect(screen.getByLabelText('Question')).toBeEnabled();
+    expect(ask).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Connection'), { target: { value: 'c-2' } });
+    expect(await screen.findByText(warningText)).toBeInTheDocument();
+  });
+
   it('keeps the active connection and recommendations in sync with same-page URL navigation', async () => {
     signIn('editor');
     getRecommendations.mockImplementation(async id => res({ connection_id: id,

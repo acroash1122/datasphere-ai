@@ -34,7 +34,10 @@ api.interceptors.response.use(
 // Server errors are always { error: 'message' } (API_CONTRACT §3).
 export function errorMessage(err, fallback = 'Something went wrong. Please try again.') {
   if (err?.code === 'ECONNABORTED') return 'The request timed out. Please try again.';
-  if (err?.response?.data?.error) return err.response.data.error;
+  if (typeof err?.response?.data?.error === 'string' && err.response.data.error.trim()) return err.response.data.error;
+  // Vite returns an empty 500 when its backend proxy cannot connect. Gateways
+  // may return HTML instead of the API's JSON error; neither is a form error.
+  if (err?.response?.status >= 500) return 'The server is unavailable. Please check that the backend is running and its database is configured, then try again.';
   if (err?.request && !err.response) return 'Cannot reach the server. Is the backend running?';
   return fallback;
 }

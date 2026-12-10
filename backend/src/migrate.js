@@ -7,7 +7,7 @@
  *   node src/migrate.js down all → revert every migration
  *   node src/migrate.js status   → list executed / pending
  */
-require('dotenv').config();
+require('./config/env');
 
 const { sequelize, seedRoles } = require('./config/database');
 const { createMigrator }       = require('./migrator');
